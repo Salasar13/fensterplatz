@@ -82,7 +82,7 @@ s.sub { opacity: .8; }
 .track svg { position: absolute; top: 0; left: calc((100% - 40px) * var(--f) + 8px); width: 24px; height: 24px; fill: var(--amber); transition: left 1.4s var(--out); }
 .track.lapse::before, .track.lapse::after, .track.lapse svg { transition: none; }
 .light { flex-wrap: wrap; margin: var(--s2) 0 calc(var(--s1) * -1); padding: var(--s2) 0 0; }
-.light > span { min-width: max-content; }
+.row.light > span { flex: 1 0 auto; }
 .light b { display: block; font-weight: 500; margin-top: var(--s-half); }
 .light .pill { padding: 0 var(--s2); }
 .stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; border-top: 1px solid rgb(255 255 255 / .12); margin-top: var(--s2); padding-top: var(--s2); }
@@ -171,6 +171,6 @@ dialog .cta { width: 100%; }
 @keyframes rise { from { transform: translateY(32px); opacity: 0; } }
 
 @media (min-width: 900px) { #app { margin: 0 0 0 max(48px, 8vw); max-width: 440px; } .sky { height: var(--s4); min-height: 0; } .sky.home { height: var(--s4); min-height: 0; } #google { height: 100%; } dialog { inset: 0; margin: auto; border-radius: var(--s4); height: fit-content; } }
-@media (max-width: 359px) { :root { --t-hero: 64px/72px Host, sans-serif; --t-code: 28px/32px Host, sans-serif; } .card { padding: var(--s2); } .pill { padding: 0 var(--s2); } .stats b { font: var(--t-body); } .stats > div + div { padding-left: var(--s1); } }
+@media (max-width: 359px) { :root { --t-hero: 64px/72px Host, sans-serif; --t-code: 28px/32px Host, sans-serif; } .card { padding: var(--s2); } .pill { padding: 0 var(--s2); } .stats b { font: var(--t-body); } .stats > div + div { padding-left: var(--s1); } .tile { padding: var(--s2) var(--s1); gap: var(--s1); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition-duration: .01ms !important; } }
 @media (prefers-reduced-transparency: reduce) { .glass-1, .glass-2, .glass-3 { background: #14172f; } }
