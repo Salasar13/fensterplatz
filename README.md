@@ -17,6 +17,9 @@ Kein Build-Schritt.
 | Echte Landschaft im Flug | Google Photorealistic 3D Maps | eigener Google-Maps-Schlüssel, evtl. kostenpflichtig |
 | Google-Earth-Flugsimulator | Link an die aktuelle Position; Simulator dort unter Tools (Desktop) | – |
 
+Tag und Nacht folgen dem Sonnenstand an der Position des Flugzeugs (berechnet aus Koordinaten und Uhrzeit, nicht aus politischen Zeitzonen).
+Die Höhe der Sonne ist echt, ihre Richtung wird ins Bild gerückt. „Strecke abfliegen“ zeigt den Großkreis zwischen den Flughäfen, nicht die tatsächlich geflogene Route.
+
 Die Außentemperatur ist aus der Höhe berechnet (Standardatmosphäre), nicht gemessen.
 Ohne Radarsignal wird die Position nach Flugplan geschätzt und so gekennzeichnet.
 Schlüssel liegen im `localStorage` des Geräts.

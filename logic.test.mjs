@@ -47,6 +47,20 @@ test('sun: December solstice noon stands over 23.4° S near Greenwich', () => {
   const s = L.latLon(L.sunVec(Date.UTC(2026, 11, 21, 12)));
   assert.ok(Math.abs(s.lat + 23.4) < 0.1 && Math.abs(s.lon) < 1.5, JSON.stringify(s));
 });
+test('London to New York crosses the Atlantic', () => {
+  const f = flight({ departure: { airport: { location: { lat: 51.47, lon: -0.46 } }, scheduledTime: { utc: iso(T) } }, arrival: { airport: { location: { lat: 40.64, lon: -73.78 } }, scheduledTime: { utc: iso(T + 8 * H) } } });
+  const mid = L.routeAt(f, 0.5), at = L.latLon(mid.p);
+  assert.ok(at.lat > 50 && at.lat < 54 && at.lon < -35 && at.lon > -45, JSON.stringify(at));
+  assert.equal(mid.ms, T + 4 * H);
+  assert.equal(L.routeAt({ data: null }, 0.5), null);
+});
+test('daylight follows the place, not the clock of the phone', () => {
+  const at = (lat, lon, h) => L.daylight(L.vec(lat, lon), Date.UTC(2026, 2, 20, h)).name; // equinox
+  assert.equal(at(0, 0, 12), 'Tag');
+  assert.equal(at(0, 180, 12), 'Nacht');
+  assert.equal(at(0, -90, 12), 'Sonnenaufgang');
+  assert.equal(at(0, 90, 12), 'Sonnenuntergang');
+});
 test('flight numbers and countdown', () => {
   for (const ok of ['LH400', 'EK1', 'U21234', '4U9012', 'DLH400', 'EZY12AB'.slice(0, 6)]) assert.ok(L.validNumber(ok), ok);
   for (const bad of ['', '400', 'LH', 'LH12345', '../x1']) assert.ok(!L.validNumber(bad), bad);

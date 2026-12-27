@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), wide = matchMedia('(min-width: 900px)');
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = () => { try { localStorage.setItem('fp.flights', JSON.stringify(flights)); localStorage.setItem('fp.keys', JSON.stringify(keys)); } catch { toast('Speicher voll: Änderung nicht gesichert'); } };
-let flights = load('fp.flights', []), keys = load('fp.keys', {}), tab = 'next', scene = null, installer = null, google = null;
+let flights = load('fp.flights', []), keys = load('fp.keys', {}), tab = 'next', scene = null, installer = null, google = null, lapse = null;
 
 const I = {
   back: '<path d="M15 5l-7 7 7 7"/>', share: '<path d="M12 15V4m-4 4 4-4 4 4M6 11H5v9h14v-9h-1"/>', plus: '<path d="M12 5v14M5 12h14"/>',
@@ -14,7 +14,7 @@ const I = {
   gate: '<path d="M4 20h16M7 20V4h10v16M13.5 12v.01"/>', radar: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 12l5.5-5.5"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c5 5 5 11 0 16-5-5-5-11 0-16z"/>', go: '<path d="M9 5l7 7-7 7"/>',
   info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8v.01"/>', key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8m-4 4 3 3"/>',
-  off: '<path d="M4 4l16 16M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4-2.300M19 12a10 10 0 0 0-6-3M12 19v.01"/>', sync: '<path d="M19 12a7 7 0 1 1-2-5l2 2m0-5v5h-5"/>',
+  play: '<path d="M8 5l11 7-11 7z"/>', off: '<path d="M4 4l16 16M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4-2.300M19 12a10 10 0 0 0-6-3M12 19v.01"/>', sync: '<path d="M19 12a7 7 0 1 1-2-5l2 2m0-5v5h-5"/>',
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const PLANE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-.9-.9-1.5-2-1.5h-5L9.5 2H7.600l2.600 8.5H5.5L3.800 8.300H2.300L3.400 12l-1.100 3.700h1.5l1.700-2.200h4.700L7.600 22h1.900l5.5-8.5h5c1.100 0 2-.6 2-1.5z"/></svg>';
@@ -28,7 +28,7 @@ function demoFlights() {
   const now = Math.floor(Date.now() / 6e4) * 6e4, m = 6e4;
   const AP = {
     DXB: ['Dubai', 'Dubai International', 25.2528, 55.3644, 'Asia/Dubai'], LHR: ['London', 'London Heathrow', 51.4706, -0.4619, 'Europe/London'],
-    FRA: ['Frankfurt', 'Frankfurt am Main', 50.0333, 8.5706, 'Europe/Berlin'], JFK: ['New York', 'New York John F. Kennedy', 40.6398, -73.7789, 'America/New_York'],
+    JFK: ['New York', 'New York John F. Kennedy', 40.6398, -73.7789, 'America/New_York'],
     MUC: ['München', 'München', 48.3538, 11.7861, 'Europe/Berlin'], LIS: ['Lissabon', 'Lissabon Humberto Delgado', 38.7813, -9.1359, 'Europe/Lisbon'],
     HAM: ['Hamburg', 'Hamburg', 53.6304, 9.9882, 'Europe/Berlin'],
   };
@@ -38,8 +38,8 @@ function demoFlights() {
   return [
     mk(1, 'EK1', 'Emirates', 'Airbus A380-800', 'EnRoute', end('DXB', now - 306 * m, now - 301 * m, { terminal: '3', gate: 'B12', desk: '' }), end('LHR', now + 136 * m, now + 134 * m, { terminal: '3', belt: '7' }), '24A',
       [[12, 'Gepäckband 7'], [94, 'Ankunft jetzt 2 Minuten früher'], [301, 'Gestartet'], [350, 'Boarding'], [480, 'Abflug-Gate B12']]),
-    mk(2, 'LH400', 'Lufthansa', 'Boeing 747-8', 'Delayed', end('FRA', now + 1530 * m, now + 1565 * m, { terminal: '1', desk: '350–364' }), end('JFK', now + 2060 * m, now + 2090 * m, { terminal: '1' }), '',
-      [[25, 'Verspätet'], [26, 'Abflug 35 Minuten später'], [900, 'Abflug-Terminal 1']]),
+    mk(2, 'BA117', 'British Airways', 'Boeing 777-300ER', 'Delayed', end('LHR', now + 1530 * m, now + 1565 * m, { terminal: '5' }), end('JFK', now + 2025 * m, now + 2060 * m, { terminal: '8' }), '',
+      [[25, 'Verspätet'], [26, 'Abflug 35 Minuten später'], [900, 'Abflug-Terminal 5']]),
     mk(3, 'LH1792', 'Lufthansa', 'Airbus A320neo', 'Canceled', end('MUC', now + 5700 * m, 0, { terminal: '2' }), end('LIS', now + 5895 * m, 0), '11F', [[180, 'Annulliert'], [2900, 'Geplant']]),
     mk(4, 'LH2069', 'Lufthansa', 'Airbus A321', 'Arrived', end('HAM', now - 4400 * m, now - 4398 * m, { terminal: '2', gate: 'A34' }), end('MUC', now - 4320 * m, now - 4325 * m, { terminal: '2', belt: '12' }), '3C', [[4325, 'Gelandet'], [4398, 'Gestartet']]),
   ];
@@ -177,6 +177,7 @@ function detail(f) {
     <div class="track" data-live="track" style="--f:0">${PLANE}</div>
     <div class="ends"><div>${timeLine(d.dep)}</div><div>${timeLine(d.arr)}</div></div>
     <div class="stats" data-live="stats">${stats(f, pos)}</div>
+    ${L.routeAt(f, 0) ? `<div class="row light"><span><span class="sub">Licht draußen</span><b data-live="light"></b></span><button class="pill glass-1" data-act="play">${icon('play')}Strecke abfliegen</button></div>` : ''}
     ${ph === 'air' && !pos?.live ? `<div class="note">${icon('radar')}<span>${pos ? 'Gerade kein Radarsignal, zum Beispiel über dem Meer. Die Position ist nach Flugplan geschätzt.' : 'Für diese Strecke liegt keine Position vor.'}</span></div>` : ''}
     ${ph === 'cancelled' ? `<div class="note">${icon('info')}<span>${esc(d.airline || 'Die Airline')} führt diesen Flug nicht durch. Frag dort nach Umbuchung oder Erstattung.</span></div>` : ''}</section>
   <div class="two">${seat}<div class="tile glass-2">${icon(end ? 'bag' : 'gate')}<span><span class="sub">${end ? 'Gepäckband' : 'Gate'}</span><span class="val ${(end ? d.arr.belt : a.gate) ? '' : 'open'}">${esc((end ? d.arr.belt : a.gate) || 'Noch offen')}</span></span></div></div>
@@ -207,7 +208,7 @@ function render(enter) {
   aim();
 }
 function live() {
-  if (!shown) return;
+  if (!shown || lapse) return;
   const now = Date.now(), pos = L.position(shown, now), at = n => app.querySelector(`[data-live="${n}"]`);
   if (L.phase(shown, now) !== shownPhase) return render();
   const count = at('count'), [label, p] = headline(shown, !current()), v = JSON.stringify(p);
@@ -218,6 +219,7 @@ function live() {
   }
   at('track')?.style.setProperty('--f', (L.phase(shown, now) === 'cancelled' ? 0 : pos?.frac ?? 0).toFixed(4));
   const s = at('stats'), html = s && stats(shown, pos); if (s && s.dataset.v !== html) { s.innerHTML = html; s.dataset.v = html; }
+  const li = at('light'); if (li && pos) li.textContent = L.daylight(pos.p, now, L.position(shown, now + 3e5).p).name;
   const c = at('clock'); if (c) c.textContent = clock(shown.data.dep);
 }
 setInterval(() => { live(); aim(); refreshIfDue(shown); }, 1e4);
@@ -226,6 +228,7 @@ for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (ev === 
 
 // ---------- scene ----------
 function aim() {
+  if (lapse) return;
   const f = current(), g = f || nextFlight(), pos = g && L.position(g, Date.now()), air = f && pos && L.phase(f, Date.now()) === 'air';
   $('#google').classList.toggle('on', !!(google && air)); scene?.bare(!!(google && air));
   $('#pin').textContent = air ? f.data.arr.iata : '';
@@ -233,6 +236,25 @@ function aim() {
   horizon();
   if (air && keys.google) startGoogle();
 }
+
+// Time lapse along the real route: the ground, the aircraft and the sun all follow the same share of the flight.
+function play(f, end, secs) {
+  if (!scene || !L.routeAt(f, 0)) return;
+  const run = lapse = { f }, t0 = performance.now(), hold = end < 1 ? 0 : 1.2;
+  $('#google').classList.remove('on'); scene.bare(false); $('#pin').textContent = f.data.arr.iata;
+  const step = t => {
+    if (lapse !== run) return;
+    const sec = Math.max(0, t - t0) / 1000, x = Math.min(1, sec / secs), track = app.querySelector('[data-live="track"]'), light = app.querySelector('[data-live="light"]');
+    if (sec > secs + hold || current() !== f) { lapse = null; track?.classList.remove('lapse'); aim(); live(); return; }
+    const frac = end * (x < .5 ? 2 * x * x : 1 - 2 * (1 - x) ** 2), at = L.routeAt(f, Math.min(.985, frac)), soon = L.routeAt(f, Math.min(1, frac + .01));
+    scene.look({ p: at.p, to: at.to, ms: at.ms, mode: 'cruise', wide: wide.matches });
+    track?.classList.add('lapse'); track?.style.setProperty('--f', frac.toFixed(4));
+    if (light) light.textContent = L.daylight(at.p, at.ms, soon.p).name;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const intro = () => { const f = current(), pos = f && L.position(f, Date.now()); if (pos && !calm.matches && L.phase(f, Date.now()) === 'air') play(f, pos.frac, 3 + 4 * pos.frac); };
 const horizon = () => scene?.horizon((wide.matches ? .42 : current() ? .335 : .40) - Math.min(.16, scrollY / innerHeight * .2));
 addEventListener('scroll', horizon, { passive: true });
 function drawRoute(r) {
@@ -245,7 +267,7 @@ function drawRoute(r) {
 }
 import('./scene.js').then(m => {
   scene = m.createScene($('#scene'), { onLight(l) { const css = document.documentElement.style, hex = c => '#' + c.getHexString(); css.setProperty('--amb-zenith', hex(l.zenith)); css.setProperty('--amb-blue', hex(l.blue)); css.setProperty('--amb-glow', hex(l.glow)); } });
-  scene.onRoute(drawRoute); scene.realSun(!!keys.sun); aim();
+  scene.onRoute(drawRoute); aim(); intro();
 }).catch(e => { console.error(e); $('#scene').remove(); /* no WebGL: the CSS sky behind the page stays visible */ });
 
 // Google's photorealistic 3D map, the embeddable sibling of Google Earth, flown along the same route.
@@ -281,7 +303,6 @@ const sheets = {
     <label>RapidAPI-Schlüssel<input name="rapid" type="password" autocomplete="off" value="${esc(keys.rapid)}"></label>
     <h3>Google-3D-Karte</h3><p>Zeigt unterwegs die echte Landschaft von Google unter dem Flugzeug. Braucht einen <a href="https://console.cloud.google.com/google/maps-apis" target="_blank" rel="noopener">Maps-Schlüssel</a>, den du auf diese Webadresse beschränken solltest. Google kann Kosten berechnen.</p>
     <label>Google-Maps-Schlüssel, optional<input name="google" type="password" autocomplete="off" value="${esc(keys.google)}"></label>
-    <h3>Licht</h3><label class="check"><input type="checkbox" name="sun" ${keys.sun ? 'checked' : ''}>Echtes Tageslicht an der Position statt Abenddämmerung</label>
     <p>Beide Schlüssel bleiben auf diesem Gerät und gehen nur an den jeweiligen Dienst.</p>
     <div class="actions"><button class="cta">Einstellungen speichern</button>
     <button type="button" class="quiet" data-act="demo">${flights.some(f => f.demo) ? 'Beispielflüge entfernen' : 'Beispielflüge laden'}</button>
@@ -319,7 +340,7 @@ const forms = {
   },
   seat(form, data) { const f = current(); if (f) f.seat = data.seat.trim().toUpperCase(); save(); sheet.close(); render(); },
   settings(form, data) {
-    const old = keys; keys = { rapid: data.rapid.trim(), google: data.google.trim(), sun: !!data.sun }; scene?.realSun(keys.sun);
+    const old = keys; keys = { rapid: data.rapid.trim(), google: data.google.trim() };
     if (old.rapid !== keys.rapid) for (const f of flights) { f.tried = 0; if (!f.demo) f.err = ''; }
     save(); sheet.close(); render(); toast('Einstellungen gespeichert');
     if (old.google !== keys.google && googleTried) { location.reload(); return; } // Google's script can load only once per page
@@ -342,6 +363,7 @@ function toast(text, label, fn) {
 // ---------- actions ----------
 const acts = {
   ...sheets,
+  play() { scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); play(current(), 1, 16); },
   back() { location.hash = '#home'; },
   refresh() { const f = current(); if (f) refresh(f, true); },
   shade(b) { const open = b.style.getPropertyValue('--shade') !== '0%'; b.style.setProperty('--shade', open ? '0%' : '88%'); navigator.vibrate?.(8); },
@@ -370,7 +392,7 @@ let sx = null;
 app.addEventListener('pointerdown', e => { if (e.target.dataset.drag !== undefined) sx = e.clientX; });
 addEventListener('pointermove', e => { if (sx !== null) { scene?.drag(e.clientX - sx); sx = e.clientX; } });
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { if (sx !== null) { sx = null; scene?.drag(null); } });
-addEventListener('hashchange', () => { if (sheet.open) sheet.close(); render(true); refreshIfDue(shown); });
+addEventListener('hashchange', () => { if (sheet.open) sheet.close(); lapse = null; render(true); intro(); refreshIfDue(shown); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 wide.addEventListener('change', aim);
 

@@ -80,6 +80,10 @@ s.sub { opacity: .8; }
 .track::before { left: 0; width: calc((100% - 40px) * var(--f)); background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 55%, transparent), var(--amber)); box-shadow: 0 0 16px rgb(255 179 92 / .45); }
 .track::after { right: 0; left: calc((100% - 40px) * var(--f) + 40px); background: rgb(255 255 255 / .22); }
 .track svg { position: absolute; top: 0; left: calc((100% - 40px) * var(--f) + 8px); width: 24px; height: 24px; fill: var(--amber); transition: left 1.4s var(--out); }
+.track.lapse::before, .track.lapse::after, .track.lapse svg { transition: none; }
+.light { margin: var(--s2) 0 calc(var(--s1) * -1); padding: var(--s2) 0 0; }
+.light b { display: block; font-weight: 500; margin-top: var(--s-half); }
+.light .pill { padding: 0 var(--s2); }
 .stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; border-top: 1px solid rgb(255 255 255 / .12); margin-top: var(--s2); padding-top: var(--s2); }
 .stats > div + div { border-left: 1px solid rgb(255 255 255 / .12); padding-left: var(--s2); }
 .stats b, .val { font: var(--t-value); font-weight: 500; display: block; margin-top: var(--s-half); font-variant-numeric: tabular-nums; }
@@ -153,8 +157,6 @@ input:focus { border-color: var(--amber); outline: none; box-shadow: 0 0 0 3px r
 .err { color: var(--red); font: var(--t-label); line-height: 20px; }
 .err:not(:empty) { margin-bottom: var(--s2); animation: nudge .4s; }
 @keyframes nudge { 25% { transform: translateX(-6px); } 60% { transform: translateX(4px); } }
-.check { display: flex; gap: 12px; align-items: center; min-height: var(--s6); font: var(--t-body); color: var(--ink); }
-.check input { width: 24px; height: 24px; margin: 0; accent-color: var(--amber); flex: none; }
 dialog .cta { width: 100%; }
 .actions { display: grid; gap: var(--s1); }
 

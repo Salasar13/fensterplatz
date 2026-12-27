@@ -22,7 +22,7 @@ function lightAt(e) {
 
 const FRAG = `
 precision highp float; precision highp int;
-uniform sampler2D night, day; uniform vec3 C, R, U, F, sun, zenith, blue, glow, line;
+uniform sampler2D night, day; uniform vec3 C, R, U, F, sun, disc, zenith, blue, glow, line;
 uniform vec2 tanv; uniform float time, px, power, reveal, shift; varying vec2 v;
 const float PI = 3.14159265;
 float hash(vec3 p){ uvec3 q = uvec3(ivec3(floor(p)) + 65536) * uvec3(1597334673u, 3812015801u, 2798796415u);
@@ -42,33 +42,42 @@ float sparks(float lat, float lon, float scale, float dens, float foot){
 void main(){
   vec3 dir = normalize(F + R*(v.x-shift)*tanv.x + U*v.y*tanv.y);
   float b = dot(C,dir), c = dot(C,C)-1., q = b*b-c;
-  vec3 up = normalize(C), flat_ = normalize(dir - up*dot(dir,up)), sunFlat = normalize(sun - up*dot(sun,up) + 1e-4);
+  vec3 up = normalize(C), flat_ = normalize(dir - up*dot(dir,up)), sunFlat = normalize(disc - up*dot(disc,up) + 1e-4);
   float side = .62 + .38*dot(flat_, sunFlat);
+  // Low sun: the light gathers around it instead of ringing the whole horizon.
+  float low = smoothstep(-.32,-.06,dot(up,sun))*smoothstep(.35,.05,dot(up,sun)), toSun = max(dot(flat_,sunFlat),0.), burn = low*pow(toSun,24.);
   vec3 col;
   if (q > 0. && b < 0.) {
     float t = -b - sqrt(q); vec3 P = C + dir*t;
     float lat = asin(clamp(P.z,-1.,1.)), lon = atan(P.y,P.x), graze = max(dot(-dir,P), .02);
     vec2 uv = vec2(lon/(2.*PI)+.5, lat/PI+.5);
     float foot = px*t/sqrt(graze), lod = log2(max(foot*4096./(2.*PI),1.));
-    float mu = dot(P,sun), dayl = smoothstep(-.10,.22,mu);
+    float mu = dot(P,sun), dayl = smoothstep(-.12,.13,mu);
     vec3 nt = textureLod(night,uv,lod).rgb, dt = textureLod(day,uv,lod).rgb;
-    float L = smoothstep(.10,.62,nt.r), land = smoothstep(.03,.12,dt.r);
-    float relief = fbm(P*260.);
-    vec3 dark = mix(vec3(.012,.022,.070), vec3(.050,.040,.078), land)*(.6+.8*relief);
+    float L = smoothstep(.10,.62,nt.r), land = smoothstep(.45,.85,(dt.r+dt.g)/(2.*dt.b+.02)), ice = land*smoothstep(.5,.8,dt.b);
+    float relief = mix(fbm(P*260.), fbm(P*1500.), .45*smoothstep(.0016,.0004,foot));
+    vec3 dark = mix(vec3(.012,.036,.115), vec3(.062,.050,.074)+ice*.09, land)*mix(1., .55+.9*relief, land);
     float s = sparks(lat,lon,420.,min(.92,L*2.2+.012*land),foot) + sparks(lat,lon,1000.,min(.85,L*1.7+.010*land),foot)*.8 + sparks(lat,lon,2100.,min(.8,L*1.4+.006*land),foot)*.55;
     vec3 warm = mix(vec3(1.,.56,.22), vec3(1.,.86,.64), hash(vec3(floor(vec2(lon,lat)*900.),3.)));
     vec3 nightCol = dark + warm*(s*1.7 + L*L*.34);
-    vec3 dayCol = dt*(.35+.75*max(mu,0.))*(.75+.5*relief)*vec3(.82,.92,1.12);
+    vec3 sea = mix(vec3(.022,.115,.30), dt*vec3(.8,1.05,1.1), .55), ground = pow(dt, vec3(.80))*vec3(1.05,1.02,.98)*(.42+1.16*relief);
+    vec3 dayCol = mix(sea, ground, land)*(.45+.75*max(mu,0.));
+    dayCol += (1.-land)*vec3(1.,.86,.66)*pow(max(dot(reflect(dir,P),sun),0.),90.)*.8;
     col = mix(nightCol, dayCol, dayl);
-    float cl = smoothstep(.50,.78, fbm(P*34.+vec3(time*.004,0.,0.)))*(.55+.45*relief);
-    col = mix(col, mix(vec3(.05,.055,.10), vec3(.85,.90,1.), dayl), cl*mix(.38,.62,dayl));
+    float cl = smoothstep(.54,.82, fbm(P*34.+vec3(time*.004,0.,0.)))*(.55+.45*relief);
+    col = mix(col, mix(vec3(.05,.055,.10), vec3(.85,.90,1.), dayl), cl*mix(.30,.60,dayl));
     float haze = exp(-dot(-dir,P)*6.5);
-    col = mix(col, mix(blue*.35, glow, haze*haze)*power*side, haze*.80);
+    col = mix(col, mix(blue*.35, glow, haze*haze)*power*side + vec3(1.,.50,.20)*burn*haze*.9, haze*.80);
+    col += vec3(1.,.55,.26)*(1.-land)*low*pow(toSun,260.)*(.25+1.1*relief)*smoothstep(.75,.15,graze)*.55; // sun path on the water
   } else {
     // Height of the closest approach above the surface, in atmosphere thicknesses.
     float h = (length(C - dir*b) - 1.) / .010; if (b > 0.) h = 40.;
     col = line*exp(-h*1.7)*1.05 + glow*exp(-h*.62)*.62;
     col = col*power*side + blue*exp(-h*.115)*1.0*power*(.6+.4*side) + zenith*(.35+.65*exp(-h*.05));
+    float ember = low*(.30+.70*pow(toSun,10.));
+    col = mix(col, col*vec3(1.10,.62,.42), ember*exp(-h*.06)) + (vec3(1.,.40,.12)*exp(-h*.13)*.80 + vec3(1.,.72,.40)*exp(-h*.6)*.5)*burn + vec3(.85,.22,.24)*exp(-h*.045)*.16*ember;
+    float sd = distance(dir, disc), edge = smoothstep(0.,.9,h);
+    col += edge*(mix(line, vec3(1.,.80,.50), low)*smoothstep(.030,.024,sd)*2.6 + mix(mix(glow,line,.4), vec3(1.,.55,.24), low)*(exp(-sd*20.)*.75 + exp(-sd*6.)*.28));
     vec3 g = dir*170.; float r = hash(g); vec3 d = fract(g)-.5;
     float day0 = smoothstep(-.12,.1,dot(up,sun));
     col += step(.9965,r)*exp(-dot(d,d)*26.)*(.6+.4*sin(time*1.7+r*9e3))*smoothstep(1.,9.,h)*(1.-day0);
@@ -133,7 +142,7 @@ export function createScene(canvas, { onLight }) {
   const col = () => ({ value: new T.Color() }), v3 = () => ({ value: new T.Vector3() });
   const u = {
     night: { value: tex('lib/earth-night.jpg', 1) }, day: { value: tex('lib/earth-day.jpg', 2) },
-    C: v3(), R: v3(), U: v3(), F: v3(), sun: v3(), zenith: col(), blue: col(), glow: col(), line: col(),
+    C: v3(), R: v3(), U: v3(), F: v3(), sun: v3(), disc: v3(), zenith: col(), blue: col(), glow: col(), line: col(),
     tanv: { value: new T.Vector2() }, time: { value: 0 }, px: { value: 0 }, power: { value: 1 }, reveal: { value: 0 }, shift: { value: 0 },
   };
   const bg = new T.Scene(), flatCam = new T.Camera();
@@ -145,8 +154,8 @@ export function createScene(canvas, { onLight }) {
   key.position.set(-3, 4, -5); rim.position.set(4, 2, 1); fg.add(hemi, key, rim, plane.g);
 
   // want = where the camera should go, cur = where it is; every frame closes part of the gap.
-  const want = { p: vec(48, 9), f: toward(vec(48, 9), vec(60, 20)), h: .2, yh: .5, back: .1, show: 0, side: 0, py: .62 };
-  let cur = structuredClone(want), yaw = -.115, yawV = 0, drag = null, dest = null, w = 1, h = 1, last = 0, bare = false, real = false, slow = 0, ratio = Math.min(devicePixelRatio || 1, 1.75), basis = null, lightKey = '';
+  const want = { p: vec(48, 9), f: toward(vec(48, 9), vec(60, 20)), h: .2, yh: .5, back: .1, show: 0, side: 0, py: .62, sun: sunVec(Date.now()) };
+  let cur = structuredClone(want), yaw = -.115, yawV = 0, drag = null, dest = null, w = 1, h = 1, last = 0, bare = false, slow = 0, ratio = Math.min(devicePixelRatio || 1, 1.75), basis = null, lightKey = '';
 
   function resize() {
     w = canvas.clientWidth || innerWidth; h = canvas.clientHeight || innerHeight;
@@ -163,7 +172,7 @@ export function createScene(canvas, { onLight }) {
     const f = norm(add(mul(f0, Math.cos(yawNow)), r0, Math.sin(yawNow)));
     const dip = Math.acos(1 / (1 + cur.h)), pitch = dip + Math.atan((1 - 2 * cur.yh) * TAN);
     const F = add(mul(f, Math.cos(pitch)), C1, -Math.sin(pitch)), R = cross(f, C1), U = cross(R, F);
-    return { C: Cv, C1, F, R, U, pitch, yaw: yawNow };
+    return { C: Cv, C1, F, R, U, f, dip, pitch, yaw: yawNow };
   }
   const project = (b, P) => { const d = add(P, b.C, -1), z = dot(d, b.F); return { x: (dot(d, b.R) / z / (TAN * w / h) * .5 + .5 + cur.side * .5) * w, y: (.5 - dot(d, b.U) / z / TAN * .5) * h, z }; };
 
@@ -178,8 +187,11 @@ export function createScene(canvas, { onLight }) {
     return { from: [(n.x * .5 + .5) * w, (.5 - n.y * .5) * h], to: [e.x, e.y], k: Math.min(1, (cur.show - .5) * 2) };
   }
 
-  /** The default evening: sun just under the horizon ahead, slightly right of the course. */
-  const dusk = b => norm(add(add(mul(b.C1, -.2), b.F, .9), b.R, .25));
+  /** Where the sun is drawn. Its height over the horizon is real; its direction is drawn towards the view, so that rise and set are seen on any course. */
+  function disc(b, sun) {
+    const az = Math.atan2(dot(sun, b.R), dot(sun, b.f)), el = Math.asin(dot(cur.p, sun)) - b.dip, a = Math.sin(az) * .13;
+    return add(mul(add(mul(b.f, Math.cos(a)), b.R, Math.sin(a)), Math.cos(el)), b.C1, Math.sin(el));
+  }
 
   let onRoute = () => {};
   function frame(ms) {
@@ -188,14 +200,14 @@ export function createScene(canvas, { onLight }) {
     // Slow GPU: render fewer pixels until frames are quick enough.
     if (last && !calm.matches && ms - last < 1000) { slow = ms - last > 55 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8 && ratio > .5) { ratio *= .75; slow = 0; resize(); } }
     const dt = Math.min(.2, (ms - last) / 1000), k = calm.matches ? 1 : 1 - Math.exp(-dt * 2.4), time = calm.matches ? 0 : ms / 1000; last = ms;
-    cur.p = norm(add(mul(cur.p, 1 - k), want.p, k)); cur.f = norm(add(mul(cur.f, 1 - k), want.f, k));
+    cur.p = norm(add(mul(cur.p, 1 - k), want.p, k)); cur.f = norm(add(mul(cur.f, 1 - k), want.f, k)); cur.sun = norm(add(mul(cur.sun, 1 - k), want.sun, k));
     for (const n of ['h', 'yh', 'back', 'show', 'side', 'py']) cur[n] += (want[n] - cur[n]) * k;
     if (!drag) { yawV += ((-.115 - yaw) * 14 - yawV * 5) * dt; yaw += yawV * dt; }
     if (ready === 3) u.reveal.value += (1 - u.reveal.value) * (calm.matches ? 1 : k);
 
-    const b = basis = camera(time), sun = real ? sunVec(Date.now()) : dusk(b), e = dot(cur.p, sun), L = lightAt(e);
+    const b = basis = camera(time), sun = cur.sun, e = dot(cur.p, sun), L = lightAt(e);
     for (const n of ['C', 'R', 'U', 'F']) u[n].value.set(...b[n]);
-    u.sun.value.set(...sun); u.shift.value = cur.side; u.time.value = time % 600; u.power.value = L.power;
+    u.sun.value.set(...sun); u.disc.value.set(...disc(b, sun)); u.shift.value = cur.side; u.time.value = time % 600; u.power.value = L.power;
     for (const n of ['zenith', 'blue', 'glow', 'line']) u[n].value.copy(L[n]).convertLinearToSRGB();
     const lk = e.toFixed(2); if (lk !== lightKey) { lightKey = lk; onLight(L, e); }
 
@@ -220,17 +232,17 @@ export function createScene(canvas, { onLight }) {
   requestAnimationFrame(frame);
 
   return {
-    /** pos/to are unit vectors. mode 'cruise' = behind the aircraft, 'ground' = high above a place. */
-    look({ p, to, mode, wide }) {
+    /** pos/to are unit vectors. ms sets the sun. mode 'cruise' = behind the aircraft, 'ground' = high above a place. */
+    look({ p, to, mode, wide, ms = Date.now() }) {
       const cruise = mode === 'cruise';
       const f = to && angle(p, to) > .002 ? toward(p, to) : toward(p, norm(add(p, [0, 0, .5])));
-      Object.assign(want, { p, f, show: cruise ? 1 : 0, h: cruise ? .085 : .17, back: cruise ? .13 : .22, side: wide ? .3 : 0, py: cruise ? (wide ? .56 : .47) : .7 });
+      Object.assign(want, { p, f, sun: sunVec(ms), show: cruise ? 1 : 0, h: cruise ? .085 : .17, back: cruise ? .13 : .22, side: wide ? .3 : 0, py: cruise ? (wide ? .56 : .47) : .7 });
       dest = cruise ? to : null;
     },
     /** Horizon height as a share of the screen; the page moves it while scrolling. */
     horizon(y) { want.yh = y; },
     drag(dx) { if (dx === null) { drag = null; return; } drag = true; const y = Math.max(-.75, Math.min(.45, yaw - dx * .004)); yawV = (y - yaw) * 12; yaw = y; },
-    bare(on) { bare = on; }, realSun(on) { real = on; }, onRoute(fn) { onRoute = fn; },
+    bare(on) { bare = on; }, onRoute(fn) { onRoute = fn; },
     here: () => latLon(cur.p),
   };
 }

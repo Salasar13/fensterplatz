@@ -27,6 +27,13 @@ export function sunVec(ms) {
   return vec(dec, ra - (280.46062 + 360.98564737 * n));
 }
 
+/** Light at unit vector p: height of the sun in degrees and its name. later = the same flight a few minutes on. */
+export function daylight(p, ms, later = p) {
+  const el = (q, t) => Math.asin(dot(q, sunVec(t))) / RAD, now = el(p, ms), rising = el(later, ms + 5 * MIN) > now;
+  const name = now > 6 ? 'Tag' : now < -12 ? 'Nacht' : Math.abs(now) <= 6 ? (rising ? 'Sonnenaufgang' : 'Sonnenuntergang') : rising ? 'Morgendämmerung' : 'Abenddämmerung';
+  return { el: now, name };
+}
+
 /** Standard-atmosphere temperature: position feeds carry no measured value. */
 export const isaTemp = m => Math.round(Math.max(15 - 0.0065 * m, -56.5));
 
@@ -98,6 +105,14 @@ export function position(f, now) {
     return at(along(p, b, Math.min(go, angle(p, b) * 0.99)), true, { kmh: d.pos.kmh, alt: d.pos.alt });
   }
   return at(along(a, b, total * byClock), false);
+}
+
+/** Place and time at a share (0 to 1) of the route, for the time lapse. */
+export function routeAt(f, frac) {
+  const d = f.data;
+  if (!hasCoords(d?.dep) || !hasCoords(d?.arr)) return null;
+  const a = vec(d.dep.lat, d.dep.lon), b = vec(d.arr.lat, d.arr.lon), t0 = best(d.dep)?.ms, t1 = best(d.arr)?.ms;
+  return t1 > t0 ? { p: along(a, b, angle(a, b) * frac), to: b, ms: t0 + (t1 - t0) * frac } : null;
 }
 
 export const STATUS = {
