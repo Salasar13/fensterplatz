@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fensterplatz – Flüge live verfolgen</title>
+<meta name="description" content="Deine gebuchten Flüge mit Live-Status, Position und Blick aus dem Fenster.">
+<meta name="theme-color" content="#070b22">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="google" aria-hidden="true"></div>
+<canvas id="scene" aria-hidden="true"></canvas>
+<svg id="route" aria-hidden="true"><path/><circle class="ring" r="9"/><circle class="core" r="5"/></svg>
+<span id="pin" class="glass-1" aria-hidden="true"></span>
+<div class="scrim" aria-hidden="true"></div>
+<main id="app"></main>
+<div id="toast" role="status"></div>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<noscript>Fensterplatz braucht JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

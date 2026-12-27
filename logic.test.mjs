@@ -1,0 +1,56 @@
+// node --test logic.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from './logic.js';
+
+const H = 36e5, T = Date.UTC(2026, 11, 27, 12);
+const iso = ms => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + 'Z';
+const raw = (over = {}) => ({
+  status: 'EnRoute', number: 'EK 1',
+  departure: { airport: { iata: 'DXB', location: { lat: 25.25, lon: 55.36 } }, scheduledTime: { utc: iso(T - 5 * H), local: '2026-12-27 11:00+04:00' } },
+  arrival: { airport: { iata: 'LHR', location: { lat: 51.47, lon: -0.45 } }, scheduledTime: { utc: iso(T + 2 * H), local: '2026-12-27 14:00+00:00' }, revisedTime: { utc: iso(T + 2.5 * H), local: '2026-12-27 14:30+00:00' } }, ...over,
+});
+const flight = (over, fetched = T) => ({ data: L.normalize(raw(over)), fetched });
+
+test('normalize reads times and survives missing fields', () => {
+  const d = L.normalize(raw());
+  assert.equal(L.hhmm(d.dep.sched), '11:00');
+  assert.equal(d.arr.rev.ms, T + 2.5 * H);
+  assert.equal(L.position({ data: L.normalize({}), fetched: T }, T), null);
+});
+test('phase: airline status, cancelled, and the clock when data is older than departure', () => {
+  assert.equal(L.phase(flight(), T), 'air');
+  assert.equal(L.phase(flight({ status: 'Canceled' }), T), 'cancelled');
+  assert.equal(L.phase(flight({ status: 'Expected' }), T), 'pre');
+  assert.equal(L.phase(flight({ status: 'Expected' }, T - 6 * H), T), 'air');
+  assert.equal(L.phase(flight({ status: 'Expected' }, T - 6 * H), T + 3 * H), 'landed');
+  assert.equal(L.phase({ data: null }, T), 'unknown');
+});
+test('position: fresh report is live and moves on, stale report falls back to the schedule', () => {
+  const location = { lat: 45, lon: 20, altitude: { meter: 11000 }, groundSpeed: { kmPerHour: 900 }, reportedAtUtc: iso(T) };
+  const f = flight({ location }), a = L.position(f, T), b = L.position(f, T + 10 * 6e4);
+  assert.ok(a.live && Math.abs(a.leftKm - b.leftKm - 150) < 2);
+  assert.equal(L.position(f, T + 30 * 6e4).live, false);
+  assert.ok(Math.abs(a.totalKm - 5490) < 40);
+});
+test('delay needs an update from the airline', () => {
+  assert.equal(L.delay(flight(), T), 30);
+  assert.equal(L.delay(flight({ status: 'Expected' }), T), null);
+});
+test('changes lists only what differs', () => {
+  const old = L.normalize(raw()), next = L.normalize(raw());
+  assert.deepEqual(L.changes(old, next), []);
+  next.arr.belt = '7';
+  assert.deepEqual(L.changes(old, next), ['Gepäckband 7']);
+});
+test('sun: December solstice noon stands over 23.4° S near Greenwich', () => {
+  const s = L.latLon(L.sunVec(Date.UTC(2026, 11, 21, 12)));
+  assert.ok(Math.abs(s.lat + 23.4) < 0.1 && Math.abs(s.lon) < 1.5, JSON.stringify(s));
+});
+test('flight numbers and countdown', () => {
+  for (const ok of ['LH400', 'EK1', 'U21234', '4U9012', 'DLH400', 'EZY12AB'.slice(0, 6)]) assert.ok(L.validNumber(ok), ok);
+  for (const bad of ['', '400', 'LH', 'LH12345', '../x1']) assert.ok(!L.validNumber(bad), bad);
+  assert.equal(L.prettyNumber('U21234'), 'U2 1234');
+  assert.deepEqual(L.parts(134 * 6e4), [[2, 'h'], [14, 'm']]);
+  assert.deepEqual(L.parts(-5), [[0, 'm']]);
+});
