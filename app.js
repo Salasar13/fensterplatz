@@ -177,7 +177,7 @@ function detail(f) {
     <div class="track" data-live="track" style="--f:0">${PLANE}</div>
     <div class="ends"><div>${timeLine(d.dep)}</div><div>${timeLine(d.arr)}</div></div>
     <div class="stats" data-live="stats">${stats(f, pos)}</div>
-    ${L.routeAt(f, 0) ? `<div class="row light"><span><span class="sub">Licht draußen</span><b data-live="light"></b></span><button class="pill glass-1" data-act="play">${icon('play')}Strecke abfliegen</button></div>` : ''}
+    ${L.routeAt(f, 0) ? `<div class="row light"><span><span class="sub">Licht draußen</span><b data-live="light"></b></span><button class="pill glass-1" data-act="play" aria-label="Strecke im Zeitraffer abfliegen">${icon('play')}Zeitraffer</button></div>` : ''}
     ${ph === 'air' && !pos?.live ? `<div class="note">${icon('radar')}<span>${pos ? 'Gerade kein Radarsignal, zum Beispiel über dem Meer. Die Position ist nach Flugplan geschätzt.' : 'Für diese Strecke liegt keine Position vor.'}</span></div>` : ''}
     ${ph === 'cancelled' ? `<div class="note">${icon('info')}<span>${esc(d.airline || 'Die Airline')} führt diesen Flug nicht durch. Frag dort nach Umbuchung oder Erstattung.</span></div>` : ''}</section>
   <div class="two">${seat}<div class="tile glass-2">${icon(end ? 'bag' : 'gate')}<span><span class="sub">${end ? 'Gepäckband' : 'Gate'}</span><span class="val ${(end ? d.arr.belt : a.gate) ? '' : 'open'}">${esc((end ? d.arr.belt : a.gate) || 'Noch offen')}</span></span></div></div>

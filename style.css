@@ -81,7 +81,8 @@ s.sub { opacity: .8; }
 .track::after { right: 0; left: calc((100% - 40px) * var(--f) + 40px); background: rgb(255 255 255 / .22); }
 .track svg { position: absolute; top: 0; left: calc((100% - 40px) * var(--f) + 8px); width: 24px; height: 24px; fill: var(--amber); transition: left 1.4s var(--out); }
 .track.lapse::before, .track.lapse::after, .track.lapse svg { transition: none; }
-.light { margin: var(--s2) 0 calc(var(--s1) * -1); padding: var(--s2) 0 0; }
+.light { flex-wrap: wrap; margin: var(--s2) 0 calc(var(--s1) * -1); padding: var(--s2) 0 0; }
+.light > span { min-width: max-content; }
 .light b { display: block; font-weight: 500; margin-top: var(--s-half); }
 .light .pill { padding: 0 var(--s2); }
 .stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; border-top: 1px solid rgb(255 255 255 / .12); margin-top: var(--s2); padding-top: var(--s2); }
