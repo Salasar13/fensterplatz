@@ -1,4 +1,5 @@
 import * as L from './logic.js';
+import { loadRoute, MAP } from './map.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -80,7 +81,7 @@ async function refresh(f, manual) {
     const list = await fetchFlight(f.number, f.date), d = list.find(x => x.dep.iata === f.from) || list[0];
     const news = L.changes(f.data, d).map(text => ({ ts: Date.now(), text }));
     f.log = [...news.reverse(), ...(f.log || [])].slice(0, 40); f.data = d; f.fetched = Date.now(); f.err = '';
-    if (manual) toast(news.length ? news[0].text : 'Alles auf dem neuesten Stand');
+    loadMap(f, !manual); if (manual) toast(news.length ? news[0].text : 'Alles auf dem neuesten Stand');
   } catch (e) { if (typeof e !== 'string') console.error(e); f.err = typeof e === 'string' ? e : 'net'; if (manual) toast(ERR[f.err][1]); }
   pending.delete(f.id); save(); render();
 }
@@ -125,17 +126,17 @@ const timeLine = (s, short) => { const moved = !short && s.rev && s.sched && L.h
 
 // ---------- home ----------
 function flightCard(f) {
-  const [cls, label] = status(f), d = f.data;
-  return `<button class="flight card glass-2" data-open="${esc(f.id)}"><span class="top"><span class="sub">${esc(day(d?.dep.sched?.loc.slice(0, 10) || f.date))}, ${esc(L.prettyNumber(f.number))}${f.demo ? '<span class="demo">Beispiel</span>' : ''}</span><span class="tag ${cls}"><span class="dot"></span>${esc(label)}</span></span>
-  ${d ? `<span class="ends"><span><span class="code">${esc(d.dep.iata)}</span>${timeLine(d.dep, true)}</span><span class="track mid" style="--f:${L.position(f, Date.now())?.frac ?? 0}">${PLANE}</span><span><span class="code">${esc(d.arr.iata)}</span>${timeLine(d.arr, true)}</span></span>`
-    : pending.has(f.id) ? '<span class="ends"><span class="code skel">AAA</span><span class="code skel">AAA</span></span>' : `<span class="sub">${esc(ERR[f.err || 'nokey'][1])}</span>`}</button>`;
+  const [cls, label] = status(f), d = f.data, air = d && L.phase(f, Date.now()) === 'air', past = d && L.phase(f, Date.now()) === 'landed', when = `${day(d?.dep.sched?.loc.slice(0, 10) || f.date)}, ${L.prettyNumber(f.number)}`;
+  return `<button class="flight card glass-2" data-open="${esc(f.id)}"><span class="line"><span class="code ${!d && pending.has(f.id) ? 'skel' : ''}">${esc(d ? `${d.dep.iata} – ${d.arr.iata}` : L.prettyNumber(f.number))}</span><span class="tag ${cls}"><span class="dot"></span>${esc(label)}</span></span>
+  ${air ? `<span class="track" style="--f:${L.position(f, Date.now())?.frac ?? 0}">${PLANE}</span>` : ''}
+  <span class="line"><span class="sub">${esc(when)}${f.demo ? '<span class="demo">Beispiel</span>' : ''}</span><span class="sub">${d ? (air || past ? `an ${L.hhmm(L.best(d.arr))}` : `ab ${L.hhmm(L.best(d.dep))}`) : pending.has(f.id) ? '' : esc(ERR[f.err || 'nokey'][1])}</span></span></button>`;
 }
 function home() {
   const now = nextFlight(), list = tab === 'next' ? upcoming() : flights.filter(isPast).sort((a, b) => depMs(b) - depMs(a));
   const bar = `<header class="bar"><h1>Meine Flüge</h1><button class="round glass-1" data-act="settings" aria-label="Einstellungen">${icon('gear')}</button><button class="round glass-1" data-act="add" aria-label="Flug hinzufügen">${icon('plus')}</button></header>`;
   if (!flights.length) return bar + `<div class="sky home"></div><section class="card glass-2">${empty({ shade: '46%', tap: 'shade', title: 'Noch kein Flug gebucht?', text: 'Trag die Flugnummer von deiner Buchung ein. Ab dann siehst du hier Status, Gate und Position.', actions: '<button class="cta" data-act="add">Flug hinzufügen</button><button class="quiet" data-act="demo">Mit Beispielflügen ansehen</button>' })}</section>`;
   return bar + `${now ? `<button class="hero" data-open="${esc(now.id)}">${heroHtml(now, true)}</button>` : ''}<div class="sky home"></div>
-  <div class="tabs glass-1 ${tab === 'past' ? 'past' : ''}" role="tablist"><button role="tab" aria-selected="${tab === 'next'}" data-tab="next">Anstehend</button><button role="tab" aria-selected="${tab === 'past'}" data-tab="past">Vergangen</button></div>
+  <div class="tabs ${tab === 'past' ? 'past' : ''}" role="tablist"><button role="tab" aria-selected="${tab === 'next'}" data-tab="next">Anstehend</button><button role="tab" aria-selected="${tab === 'past'}" data-tab="past">Vergangen</button></div>
   ${list.map(flightCard).join('') || `<section class="card glass-2">${tab === 'next'
     ? empty({ shade: '46%', title: 'Nichts in Aussicht', text: 'Alle eingetragenen Flüge sind gelandet. Trag den nächsten ein, sobald er gebucht ist.', actions: '<button class="cta" data-act="add">Flug hinzufügen</button>' })
     : empty({ shade: '88%', title: 'Noch nichts gelandet', text: 'Nach der Landung wandern deine Flüge von selbst hierher.' })}</section>`}`;
@@ -163,7 +164,7 @@ const ago = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 1 
 function detail(f) {
   const [cls, label] = status(f), d = f.data, ph = L.phase(f, Date.now()), pos = L.position(f, Date.now()), busy = pending.has(f.id);
   const bar = `<header class="bar"><button class="round glass-1" data-act="back" aria-label="Zurück zu meinen Flügen">${icon('back')}</button><button class="pill glass-1 ${cls} ${ph === 'air' ? 'live' : ''} ${busy ? 'spin' : ''}" data-act="refresh" aria-label="${esc(label)}, jetzt aktualisieren">${busy ? icon('sync') : '<span class="dot"></span>'}${esc(label)}</button><button class="round glass-1" data-act="share" aria-label="Flug teilen">${icon('share')}</button></header>`;
-  const seat = `<button class="tile glass-2" data-act="seat">${icon('seat')}<span><span class="sub">Sitz</span><span class="val ${f.seat ? '' : 'open'}">${esc(f.seat || 'Eintragen')}</span></span></button>`;
+  const seat = `<button class="tile glass-2" data-act="seat"><span class="sub">Sitz</span><span class="val ${f.seat ? '' : 'open'}">${esc(f.seat || 'Eintragen')}</span></button>`;
   const del = '<button class="quiet danger" data-act="delete">Flug entfernen</button>';
   const err = f.demo ? '' : f.err || (!keys.rapid ? 'nokey' : '');
   if (!d) return bar + `<div class="hero">${heroHtml(f)}</div><section class="card glass-2">${busy
@@ -175,12 +176,13 @@ function detail(f) {
   ${err ? notice(err) : ''}
   <section class="card glass-2" aria-label="Strecke"><div class="ends"><div><span class="code">${esc(d.dep.iata)}</span></div><div><span class="code">${esc(d.arr.iata)}</span></div></div>
     <div class="track" data-live="track" style="--f:0">${PLANE}</div>
-    <div class="ends"><div>${timeLine(d.dep)}</div><div>${timeLine(d.arr)}</div></div>
-    <div class="stats" data-live="stats">${stats(f, pos)}</div>
+    <div class="ends"><div>${timeLine(d.dep)}</div><div>${timeLine(d.arr)}</div></div></section>
+  <div class="two">${seat}<div class="tile glass-2"><span class="sub">${end ? 'Gepäckband' : 'Gate'}</span><span class="val ${(end ? d.arr.belt : a.gate) ? '' : 'open'}">${esc((end ? d.arr.belt : a.gate) || 'Offen')}</span></div></div>
+  <section class="card glass-2" aria-label="Flugdaten">
+    <div class="stats bare" data-live="stats">${stats(f, pos)}</div>
     ${L.routeAt(f, 0) ? `<div class="row light"><span><span class="sub">Licht draußen</span><b data-live="light"></b></span><button class="pill glass-1" data-act="play" aria-label="Strecke im Zeitraffer abfliegen">${icon('play')}Zeitraffer</button></div>` : ''}
     ${ph === 'air' && !pos?.live ? `<div class="note">${icon('radar')}<span>${pos ? 'Gerade kein Radarsignal, zum Beispiel über dem Meer. Die Position ist nach Flugplan geschätzt.' : 'Für diese Strecke liegt keine Position vor.'}</span></div>` : ''}
     ${ph === 'cancelled' ? `<div class="note">${icon('info')}<span>${esc(d.airline || 'Die Airline')} führt diesen Flug nicht durch. Frag dort nach Umbuchung oder Erstattung.</span></div>` : ''}</section>
-  <div class="two">${seat}<div class="tile glass-2">${icon(end ? 'bag' : 'gate')}<span><span class="sub">${end ? 'Gepäckband' : 'Gate'}</span><span class="val ${(end ? d.arr.belt : a.gate) ? '' : 'open'}">${esc((end ? d.arr.belt : a.gate) || 'Noch offen')}</span></span></div></div>
   <section class="card glass-2"><h2>${esc(a.name || a.iata)}</h2><span class="sub">Startflughafen<span data-live="clock">${clock(a)}</span></span>
     <div class="stats">${val('Terminal', a.terminal, open)}${val('Gate', a.gate, open)}${val('Check-in', a.desk, open)}</div>
     <div class="rows">${a.iata ? link(`https://www.flightradar24.com/data/airports/${encodeURIComponent(a.iata.toLowerCase())}/departures`, 'gate', 'Abflugtafel', `Alle Abflüge ab ${a.iata} bei Flightradar24`) : ''}</div></section>
@@ -224,16 +226,15 @@ function live() {
 }
 setInterval(() => { live(); aim(); refreshIfDue(shown); }, 1e4);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); refreshIfDue(shown); } });
-for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (ev === 'online') refreshIfDue(shown); toast(ev === 'online' ? 'Wieder online' : 'Offline: Zeiten laufen nach letztem Stand weiter'); });
+for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (ev === 'online') { refreshIfDue(shown); loadMaps(); } toast(ev === 'online' ? 'Wieder online' : 'Offline: Zeiten laufen nach letztem Stand weiter'); });
 
 // ---------- scene ----------
 function aim() {
   if (lapse) return;
   const f = current(), g = f || nextFlight(), pos = g && L.position(g, Date.now()), air = f && pos && L.phase(f, Date.now()) === 'air';
   $('#google').classList.toggle('on', !!(google && air)); scene?.bare(!!(google && air));
-  $('#pin').textContent = air ? f.data.arr.iata : '';
-  scene?.look(pos ? { p: pos.p, to: L.vec(g.data.arr.lat, g.data.arr.lon), mode: air ? 'cruise' : 'ground', wide: wide.matches } : { p: L.vec(47, 9), to: L.vec(58, 14), mode: 'ground', wide: wide.matches });
-  horizon();
+  $('#pin').textContent = pos ? g.data.arr.iata : '';
+  scene?.look(pos ? { p: pos.p, from: L.vec(g.data.dep.lat, g.data.dep.lon), to: L.vec(g.data.arr.lat, g.data.arr.lon), mode: air ? 'cruise' : 'ground', wide: wide.matches } : { p: L.vec(47, 9), to: L.vec(58, 14), mode: 'ground', wide: wide.matches });
   if (air && keys.google) startGoogle();
 }
 
@@ -247,7 +248,7 @@ function play(f, end, secs) {
     const sec = Math.max(0, t - t0) / 1000, x = Math.min(1, sec / secs), track = app.querySelector('[data-live="track"]'), light = app.querySelector('[data-live="light"]');
     if (sec > secs + hold || current() !== f) { lapse = null; track?.classList.remove('lapse'); aim(); live(); return; }
     const frac = end * (x < .5 ? 2 * x * x : 1 - 2 * (1 - x) ** 2), at = L.routeAt(f, Math.min(.985, frac)), soon = L.routeAt(f, Math.min(1, frac + .01));
-    scene.look({ p: at.p, to: at.to, ms: at.ms, mode: 'cruise', wide: wide.matches });
+    scene.look({ p: at.p, from: L.vec(f.data.dep.lat, f.data.dep.lon), to: at.to, ms: at.ms, mode: 'cruise', wide: wide.matches });
     track?.classList.add('lapse'); track?.style.setProperty('--f', frac.toFixed(4));
     if (light) light.textContent = L.daylight(at.p, at.ms, soon.p).name;
     requestAnimationFrame(step);
@@ -255,20 +256,27 @@ function play(f, end, secs) {
   requestAnimationFrame(step);
 }
 const intro = () => { const f = current(), pos = f && L.position(f, Date.now()); if (pos && !calm.matches && L.phase(f, Date.now()) === 'air') play(f, pos.frac, 3 + 4 * pos.frac); };
-const horizon = () => scene?.horizon((wide.matches ? .42 : current() ? .335 : .40) - Math.min(.16, scrollY / innerHeight * .2));
-addEventListener('scroll', horizon, { passive: true });
 function drawRoute(r) {
-  const svg = $('#route'), pin = $('#pin'), on = r && !google; svg.style.opacity = on ? r.k * Math.max(0, 1 - scrollY / 240) : 0;
-  pin.style.opacity = svg.style.opacity; if (!on) return;
-  const [x0, y0] = r.from, [x1, y1] = r.to;
-  svg.firstChild.setAttribute('d', `M${x0} ${y0}Q${x0 + (x1 - x0) * .22} ${y0 + (y1 - y0) * .78} ${x1} ${y1}`);
-  svg.querySelectorAll('circle').forEach(c => { c.setAttribute('cx', x1); c.setAttribute('cy', y1); });
-  const left = x1 > innerWidth - 80; pin.style.transform = `translate(${left ? x1 - 20 : x1 + 20}px, ${y1}px) translate(${left ? '-100%' : 0}, -50%)`;
+  const pin = $('#pin'), on = r && !(google && $('#google').classList.contains('on')); pin.style.opacity = on ? Math.max(0, 1 - scrollY / 160) : 0; if (!on) return;
+  const [x, y] = r.to, left = x > innerWidth - 72; pin.classList.toggle('left', left); pin.style.transform = `translate(${left ? x + 8 : x - 8}px, ${y}px) translate(${left ? '-100%' : 0}, -50%)`;
 }
 import('./scene.js').then(m => {
-  scene = m.createScene($('#scene'), { onLight(l) { const css = document.documentElement.style, hex = c => '#' + c.getHexString(); css.setProperty('--amb-zenith', hex(l.zenith)); css.setProperty('--amb-blue', hex(l.blue)); css.setProperty('--amb-glow', hex(l.glow)); } });
+  scene = m.createScene($('#scene'), { onLight(dark) { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; $('meta[name=theme-color]').content = dark ? '#0c0e13' : '#e0e5e1'; } });
   scene.onRoute(drawRoute); aim(); intro();
 }).catch(e => { console.error(e); $('#scene').remove(); /* no WebGL: the CSS sky behind the page stays visible */ });
+
+// ---------- map of a route ----------
+// Loaded as soon as a flight has airports, then kept on the device: the flight also works offline on board.
+const mapping = new Set();
+async function loadMap(f, tell) {
+  const d = f?.data; if (!d || mapping.has(f.id) || ![d.dep.lat, d.dep.lon, d.arr.lat, d.arr.lon].every(Number.isFinite)) return;
+  const key = `${MAP} ${d.dep.iata} ${d.arr.iata}`; if (f.map === key) return;
+  mapping.add(f.id);
+  const miss = await loadRoute(d.dep, d.arr).catch(e => { console.error(e); return 1; }); mapping.delete(f.id);
+  if (miss) { if (tell) toast('Karte noch unvollständig, der Rest lädt später'); return; }
+  f.map = key; save(); if (tell) toast(`Karte ${d.dep.iata} – ${d.arr.iata} geladen, auch offline da`);
+}
+const loadMaps = async () => { for (const f of upcoming()) await loadMap(f); };
 
 // Google's photorealistic 3D map, the embeddable sibling of Google Earth, flown along the same route.
 let googleTried = false;
@@ -304,6 +312,7 @@ const sheets = {
     <h3>Google-3D-Karte</h3><p>Zeigt unterwegs die echte Landschaft von Google unter dem Flugzeug. Braucht einen <a href="https://console.cloud.google.com/google/maps-apis" target="_blank" rel="noopener">Maps-Schlüssel</a>, den du auf diese Webadresse beschränken solltest. Google kann Kosten berechnen.</p>
     <label>Google-Maps-Schlüssel, optional<input name="google" type="password" autocomplete="off" value="${esc(keys.google)}"></label>
     <p>Beide Schlüssel bleiben auf diesem Gerät und gehen nur an den jeweiligen Dienst.</p>
+    <h3>Kartendaten</h3><p>Landbedeckung: © <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover</a> 2021, enthält veränderte Copernicus-Sentinel-Daten, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, vereinfacht. Höhen: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a> (Mapzen).</p>
     <div class="actions"><button class="cta">Einstellungen speichern</button>
     <button type="button" class="quiet" data-act="demo">${flights.some(f => f.demo) ? 'Beispielflüge entfernen' : 'Beispielflüge laden'}</button>
     ${matchMedia('(display-mode: standalone)').matches ? '' : '<button type="button" class="quiet" data-act="install">App installieren</button>'}</div></form>`),
@@ -314,7 +323,7 @@ const sheets = {
 };
 function addFlight(base, d) {
   const f = { id: crypto.randomUUID(), ...base, from: d?.dep.iata, data: d || null, fetched: d ? Date.now() : 0, log: d ? L.changes(null, d).map(text => ({ ts: Date.now(), text })) : [] };
-  flights.push(f); save(); sheet.close(); navigator.vibrate?.(12); location.hash = '#f-' + f.id;
+  flights.push(f); save(); sheet.close(); navigator.vibrate?.(12); location.hash = '#f-' + f.id; navigator.storage?.persist?.(); loadMap(f, true);
 }
 const forms = {
   async add(form, data) {
@@ -367,7 +376,7 @@ const acts = {
   back() { location.hash = '#home'; },
   refresh() { const f = current(); if (f) refresh(f, true); },
   shade(b) { const open = b.style.getPropertyValue('--shade') !== '0%'; b.style.setProperty('--shade', open ? '0%' : '88%'); navigator.vibrate?.(8); },
-  demo() { const had = flights.some(f => f.demo); flights = flights.filter(f => !f.demo); if (!had) flights.push(...demoFlights()); tab = 'next'; save(); if (sheet.open) sheet.close(); if (location.hash.startsWith('#f-')) location.hash = '#home'; else render(true); },
+  demo() { const had = flights.some(f => f.demo); flights = flights.filter(f => !f.demo); if (!had) flights.push(...demoFlights()); loadMaps(); tab = 'next'; save(); if (sheet.open) sheet.close(); if (location.hash.startsWith('#f-')) location.hash = '#home'; else render(true); },
   delete() { const f = current(), i = flights.indexOf(f); if (i < 0) return; flights.splice(i, 1); save(); location.hash = '#home'; toast(`${L.prettyNumber(f.number)} entfernt`, 'Rückgängig', () => { flights.splice(i, 0, f); save(); render(true); }); },
   async share() {
     const f = current(), [label, p] = headline(f), text = `${L.prettyNumber(f.number)}: ${label} ${p.map(x => x.join(' ')).join(' ').trim()} (${status(f)[1]})${f.demo ? ' [Beispiel]' : ''}`;
@@ -396,5 +405,5 @@ addEventListener('hashchange', () => { if (sheet.open) sheet.close(); lapse = nu
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 wide.addEventListener('change', aim);
 
-render(true); refreshIfDue(shown);
+render(true); refreshIfDue(shown); setTimeout(loadMaps, 1500); // what is on screen loads first
 navigator.serviceWorker?.register('sw.js').catch(e => console.warn('Offline-Modus nicht verfügbar', e));

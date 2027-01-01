@@ -136,11 +136,11 @@ export function changes(old, d) {
   return out;
 }
 
-/** Countdown as two [number, unit] parts. */
+/** Countdown as [value, unit] parts. */
 export function parts(ms) {
   const m = Math.max(0, Math.ceil(ms / MIN));
   if (m >= 1440) return [[Math.floor(m / 1440), 'T'], [Math.floor(m % 1440 / 60), 'h']];
-  return m >= 60 ? [[Math.floor(m / 60), 'h'], [m % 60, 'm']] : [[m, 'm']];
+  return m >= 60 ? [[`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, 'h']] : [[m, 'min']];
 }
 /** How old data may be before it is fetched again. */
 export function maxAge(f, now) {

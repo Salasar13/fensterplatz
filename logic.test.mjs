@@ -65,6 +65,16 @@ test('flight numbers and countdown', () => {
   for (const ok of ['LH400', 'EK1', 'U21234', '4U9012', 'DLH400', 'EZY12AB'.slice(0, 6)]) assert.ok(L.validNumber(ok), ok);
   for (const bad of ['', '400', 'LH', 'LH12345', '../x1']) assert.ok(!L.validNumber(bad), bad);
   assert.equal(L.prettyNumber('U21234'), 'U2 1234');
-  assert.deepEqual(L.parts(134 * 6e4), [[2, 'h'], [14, 'm']]);
-  assert.deepEqual(L.parts(-5), [[0, 'm']]);
+  assert.deepEqual(L.parts(134 * 6e4), [['2:14', 'h']]);
+  assert.deepEqual(L.parts(-5), [[0, 'min']]);
+});
+
+test('Karte: Streifen entlang der Strecke, nur vorhandene Kacheln, auch über die Datumsgrenze', async () => {
+  const { corridor, has, tileX, tileY } = await import('./map.js'), { existsSync } = await import('node:fs');
+  const ids = corridor(L.vec(35.55, 139.78), L.vec(37.62, -122.38)), xs = ids.map(i => +i.split('_')[0]);
+  assert.ok(ids.every(i => existsSync(new URL(`./lib/world/${i}.webp`, import.meta.url))));
+  assert.ok(Math.min(...xs) < 14 && Math.max(...xs) > 55 && !has(0, 64) && !has(0, -1));
+  const long = corridor(L.vec(50.03, 8.57), L.vec(-33.95, 151.18));
+  assert.ok(long.length > 60 && long.length < 260 && new Set(long).size === long.length);
+  assert.ok(has(Math.floor(tileX(8.57)), Math.floor(tileY(50.03))));
 });

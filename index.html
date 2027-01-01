@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fensterplatz – Flüge live verfolgen</title>
 <meta name="description" content="Deine gebuchten Flüge mit Live-Status, Position und Blick aus dem Fenster.">
-<meta name="theme-color" content="#070b22">
+<meta name="theme-color" content="#e0e5e1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -15,9 +15,7 @@
 <body>
 <div id="google" aria-hidden="true"></div>
 <canvas id="scene" aria-hidden="true"></canvas>
-<svg id="route" aria-hidden="true"><path/><circle class="ring" r="9"/><circle class="core" r="5"/></svg>
-<span id="pin" class="glass-1" aria-hidden="true"></span>
-<div class="scrim" aria-hidden="true"></div>
+<span id="pin" aria-hidden="true"></span>
 <main id="app"></main>
 <div id="toast" role="status"></div>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
