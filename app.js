@@ -134,8 +134,8 @@ function flightCard(f) {
 function home() {
   const now = nextFlight(), list = tab === 'next' ? upcoming() : flights.filter(isPast).sort((a, b) => depMs(b) - depMs(a));
   const bar = `<header class="bar"><h1>Meine Flüge</h1><button class="round glass-1" data-act="settings" aria-label="Einstellungen">${icon('gear')}</button><button class="round glass-1" data-act="add" aria-label="Flug hinzufügen">${icon('plus')}</button></header>`;
-  if (!flights.length) return bar + `<div class="sky home"></div><section class="card glass-2">${empty({ shade: '46%', tap: 'shade', title: 'Noch kein Flug gebucht?', text: 'Trag die Flugnummer von deiner Buchung ein. Ab dann siehst du hier Status, Gate und Position.', actions: '<button class="cta" data-act="add">Flug hinzufügen</button><button class="quiet" data-act="demo">Mit Beispielflügen ansehen</button>' })}</section>`;
-  return bar + `${now ? `<button class="hero" data-open="${esc(now.id)}">${heroHtml(now, true)}</button>` : ''}<div class="sky home"></div>
+  if (!flights.length) return bar + `<div class="sky home"></div>${sceneNotice()}<section class="card glass-2">${empty({ shade: '46%', tap: 'shade', title: 'Noch kein Flug gebucht?', text: 'Trag die Flugnummer von deiner Buchung ein. Ab dann siehst du hier Status, Gate und Position.', actions: '<button class="cta" data-act="add">Flug hinzufügen</button><button class="quiet" data-act="demo">Mit Beispielflügen ansehen</button>' })}</section>`;
+  return bar + `${now ? `<button class="hero" data-open="${esc(now.id)}">${heroHtml(now, true)}</button>` : ''}<div class="sky home"></div>${sceneNotice()}
   <div class="tabs ${tab === 'past' ? 'past' : ''}" role="tablist"><button role="tab" aria-selected="${tab === 'next'}" data-tab="next">Anstehend</button><button role="tab" aria-selected="${tab === 'past'}" data-tab="past">Vergangen</button></div>
   ${list.map(flightCard).join('') || `<section class="card glass-2">${tab === 'next'
     ? empty({ shade: '46%', title: 'Nichts in Aussicht', text: 'Alle eingetragenen Flüge sind gelandet. Trag den nächsten ein, sobald er gebucht ist.', actions: '<button class="cta" data-act="add">Flug hinzufügen</button>' })
@@ -172,7 +172,7 @@ function detail(f) {
     : empty({ shade: '88%', title: ERR[err || 'none'][1], text: ERR[err || 'none'][2], actions: `<button class="cta" data-act="${ERR[err || 'none'][3]}">${ERR[err || 'none'][4]}</button>` })}</section>
     ${seat}<section class="card glass-2"><h2>Anderswo verfolgen</h2><div class="rows">${link(fr24(f), 'radar', 'Flightradar24', 'Karte und Verlauf zu dieser Flugnummer')}</div></section>${del}`;
   const a = d.dep, end = ph === 'air' || ph === 'landed', open = ph === 'pre' ? 'Noch offen' : '–';
-  return bar + `<div class="hero">${heroHtml(f)}</div><div class="sky" data-drag></div>
+  return bar + `<div class="hero">${heroHtml(f)}</div><div class="sky" data-drag></div>${sceneNotice()}
   ${err ? notice(err) : ''}
   <section class="card glass-2" aria-label="Strecke"><div class="ends"><div><span class="code">${esc(d.dep.iata)}</span></div><div><span class="code">${esc(d.arr.iata)}</span></div></div>
     <div class="track" data-live="track" style="--f:0">${PLANE}</div>
@@ -235,6 +235,7 @@ function aim() {
   $('#google').classList.toggle('on', !!(google && air)); scene?.bare(!!(google && air));
   $('#pin').textContent = pos ? g.data.arr.iata : '';
   scene?.look(pos ? { p: pos.p, from: L.vec(g.data.dep.lat, g.data.dep.lon), to: L.vec(g.data.arr.lat, g.data.arr.lon), mode: air ? 'cruise' : 'ground', wide: wide.matches } : { p: L.vec(47, 9), to: L.vec(58, 14), mode: 'ground', wide: wide.matches });
+  if (!scene) setTheme(L.dot(pos ? pos.p : L.vec(47, 9), L.sunVec(Date.now())) < -.015);
   if (air && keys.google) startGoogle();
 }
 
@@ -260,10 +261,30 @@ function drawRoute(r) {
   const pin = $('#pin'), on = r && !(google && $('#google').classList.contains('on')); pin.style.opacity = on ? Math.max(0, 1 - scrollY / 160) : 0; if (!on) return;
   const [x, y] = r.to, left = x > innerWidth - 72; pin.classList.toggle('left', left); pin.style.transform = `translate(${left ? x + 8 : x - 8}px, ${y}px) translate(${left ? '-100%' : 0}, -50%)`;
 }
-import('./scene.js').then(m => {
-  scene = m.createScene($('#scene'), { onLight(dark) { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; $('meta[name=theme-color]').content = dark ? '#0c0e13' : '#e0e5e1'; } });
-  scene.onRoute(drawRoute); aim(); intro();
-}).catch(e => { console.error(e); $('#scene').remove(); /* no WebGL: the CSS sky behind the page stays visible */ });
+// The scene must never leave an empty page behind: when it breaks down, it starts again with less detail, and says so if nothing helps.
+const setTheme = dark => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; $('meta[name=theme-color]').content = dark ? '#0c0e13' : '#e0e5e1'; };
+const GPU = { v: 3, level: 0, open: false, ...(load('fp.gpu', {}).v === 3 ? load('fp.gpu', {}) : {}) }, saveGpu = x => { Object.assign(GPU, x); try { localStorage.setItem('fp.gpu', JSON.stringify(GPU)); } catch { /* only costs a retry */ } };
+if (GPU.open) saveGpu({ level: Math.min(2, GPU.level + 1) }); // the last start ended in a crash
+let sceneErr = '', tries = 0, calmDown;
+async function startScene() {
+  const old = $('#scene'), canvas = document.createElement('canvas'); canvas.id = 'scene'; canvas.setAttribute('aria-hidden', 'true'); old.replaceWith(canvas);
+  saveGpu({ open: !document.hidden }); clearTimeout(calmDown); calmDown = setTimeout(() => { saveGpu({ open: false }); tries = 0; }, 1e4);
+  try {
+    const m = await import('./scene.js');
+    scene = m.createScene(canvas, { onLight: setTheme, onFail: sceneFailed, level: GPU.level });
+    scene.onRoute(drawRoute); if (sceneErr) { sceneErr = ''; render(); } else aim();
+  } catch (e) { console.error(e); sceneFailed(String(e?.message || e).slice(0, 200)); }
+}
+function sceneFailed(why) {
+  scene = null; lapse = null; clearTimeout(calmDown); $('#pin').style.opacity = 0;
+  if (document.hidden) { saveGpu({ open: false }); document.addEventListener('visibilitychange', () => startScene(), { once: true }); return; } // Android takes the graphics memory back from apps in the background
+  saveGpu({ open: false, level: Math.min(2, GPU.level + 1) });
+  if (tries++ < 3) { setTimeout(startScene, [300, 1500, 5000][tries - 1]); aim(); } else { sceneErr = why; render(); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGpu({ open: false }); });
+addEventListener('pagehide', () => saveGpu({ open: false }));
+const sceneNotice = () => sceneErr ? `<div class="notice glass-2" role="status">${icon('info')}<span>3D-Ansicht gestoppt<small>${esc(sceneErr)}</small></span><button class="quiet" data-act="scene">Erneut</button></div>` : '';
+startScene().then(intro);
 
 // ---------- map of a route ----------
 // Loaded as soon as a flight has airports, then kept on the device: the flight also works offline on board.
@@ -373,6 +394,7 @@ function toast(text, label, fn) {
 const acts = {
   ...sheets,
   play() { scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); play(current(), 1, 16); },
+  scene() { tries = 0; startScene(); },
   back() { location.hash = '#home'; },
   refresh() { const f = current(); if (f) refresh(f, true); },
   shade(b) { const open = b.style.getPropertyValue('--shade') !== '0%'; b.style.setProperty('--shade', open ? '0%' : '88%'); navigator.vibrate?.(8); },

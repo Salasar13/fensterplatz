@@ -45,15 +45,14 @@ export async function loadRoute(dep, arr) {
 let cx;
 /** Splits a tile picture into texture data: near = height, coast; cover = massif, snow, forest, bare; use = built, crop. */
 export async function planes(blob, n = PX) {
-  const im = await createImageBitmap(blob), h = n / 2, near = new Uint8Array(n * n * 2), cover = new Uint8Array(n * n), use = new Uint8Array(n * n / 2);
+  const im = await createImageBitmap(blob), h = n / 2, near = new Uint8Array(n * n * 2), cover = new Uint8Array(n * n), use = new Uint8Array(n * n / 2), strip = Math.min(h, 256);
   cx ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  cx.canvas.width = n; cx.canvas.height = n * 3.5; cx.drawImage(im, 0, 0); im.close();
-  const d = cx.getImageData(0, 0, n, n * 3.5).data, at = (x, y) => d[(y * n + x) * 4];
-  for (let i = 0, N = n * n; i < N; i++) { near[i * 2] = d[i * 4]; near[i * 2 + 1] = d[(i + N) * 4]; }
-  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < h; x++, i++) {
-    const o = y + 2 * n;
-    cover[i * 4] = at(x, o); cover[i * 4 + 1] = at(x + h, o); cover[i * 4 + 2] = at(x, o + h); cover[i * 4 + 3] = at(x + h, o + h);
-    use[i * 2] = at(x, o + n); use[i * 2 + 1] = at(x + h, o + n);
+  if (cx.canvas.width !== n || cx.canvas.height !== strip) { cx.canvas.width = n; cx.canvas.height = strip; }
+  for (let top = 0; top < n * 3.5; top += strip) { // in strips: the world map would fill 120 MB in one piece
+    cx.drawImage(im, 0, -top); const d = cx.getImageData(0, 0, n, strip).data, part = Math.floor(top / n);
+    if (part < 2) for (let i = 0, o = (top - part * n) * n * 2 + part; i < d.length; i += 4, o += 2) near[o] = d[i];
+    else { const pair = Math.floor((top - 2 * n) / h), out = pair < 2 ? cover : use, step = pair < 2 ? 4 : 2, ch = pair < 2 ? pair * 2 : 0, y0 = top - 2 * n - pair * h;
+      for (let y = 0; y < strip; y++) for (let x = 0; x < h; x++) { const o = ((y0 + y) * h + x) * step + ch, i = (y * n + x) * 4; out[o] = d[i]; out[o + 1] = d[i + h * 4]; } }
   }
-  return { near, cover, use };
+  im.close(); return { near, cover, use };
 }

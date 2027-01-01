@@ -5,7 +5,13 @@ import { vec, latLon, dot, cross, add, mul, norm, angle, along, toward, sunVec }
 import { Z, PX, tileX, tileY, has, tileBlob, planes } from './map.js';
 import { buildPlane } from './plane.js';
 
-const FOV = 55, TAN = Math.tan(FOV * Math.PI / 360), TAU = Math.PI * 2, SHADOW = 2048;
+const FOV = 55, TAN = Math.tan(FOV * Math.PI / 360), TAU = Math.PI * 2;
+// Each step asks less of the graphics chip; app.js takes the next one when a step fails on a device.
+export const LEVELS = [
+  { ratio: 1.75, samples: 4, shadow: 2048, grid: [300, 440], crowd: 1, taps: 72 },
+  { ratio: 1.25, samples: 0, shadow: 1024, grid: [220, 320], crowd: .5, taps: 32 },
+  { ratio: 1, samples: 0, shadow: 512, grid: [150, 220], crowd: .2, taps: 12 },
+];
 const sst = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
 const COMMON = `
@@ -25,7 +31,7 @@ vec2 nearAt(vec2 q,float l,float w){ vec2 a=vec2(0.); if(w>0.){ a=textureLod(nea
 float vlod(float d,vec3 P){ return log2(max(1.,d*.0030/(TX*sqrt(1.-P.z*P.z)))); }
 #ifdef FS
 float shadowAt(vec3 W,vec3 n){ vec4 s=LM*vec4(W+n*.0005,1.); vec2 q=s.xy*.5+.5; float z=s.z*.5+.5-.0007,r=0.,an=hs(gl_FragCoord.xy)*6.28; if(q.x<.01||q.x>.99||q.y<.01||q.y>.99) return 1.;
-  for(int i=0;i<12;i++){ float k=sqrt(float(i)+.5)*.62,t=float(i)*2.4+an; r+=step(z,textureLod(sh,q+vec2(cos(t),sin(t))*k/${SHADOW}.,0.).r); } return r/12.; }
+  for(int i=0;i<12;i++){ float k=sqrt(float(i)+.5)*.62,t=float(i)*2.4+an; r+=step(z,textureLod(sh,q+vec2(cos(t),sin(t))*k/vec2(textureSize(sh,0)),0.).r); } return r/12.; }
 #endif
 // Day to night in even steps for the eye: the page switches its text colour half way.
 vec3 dusk(vec3 a,vec3 b){ return exp(mix(log(a),log(b),dark)); }
@@ -84,7 +90,7 @@ void main(){ ${DEPTH}
 const MODEL_VS = `${COMMON}attribute float tip; attribute vec3 iP; attribute vec4 iS; varying vec3 W,cP,lp; varying float tp,rn;
 void main(){ cP=iP; tp=tip; lp=position; rn=iS.w; vec3 e=normalize(vec3(-iP.y,iP.x,0.)),n=cross(iP,e),X=e*cos(iS.z)+n*sin(iS.z),Y=cross(X,iP); vec2 q=toUv(iP);
   W=iP*(1.+nearAt(q,vlod(acos(min(dot(iP,C1),1.)),iP),fineAt(q)).x-.00004+position.y*iS.y)+(X*position.x+Y*position.z)*iS.x; ${PLACE} }`;
-const modelFs = k => { const tree = k !== 'tower' && k !== 'house'; return `#define FS
+const modelFs = name => { const k = name.replace('Far', ''); const tree = k !== 'tower' && k !== 'house'; return `#define FS
 ${COMMON}varying vec3 W,cP,lp; varying float tp,rn;
 void main(){ ${DEPTH} vec3 V=normalize(C-W),n=normalize(cross(dFdx(W),dFdy(W))); if(dot(n,V)<0.) n=-n; vec3 c; float em=0.,up=dot(n,cP);
   ${tree ? `n=normalize(n*.75+cP*.35);
@@ -125,23 +131,26 @@ function models() {
   let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const geom = (p, t) => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('tip', new T.Float32BufferAttribute(t, 1)); return g; };
   const trunk = (p, t, r, top) => { for (let j = 0; j < 5; j++) { const a = j / 5 * TAU, b = (j + 1) / 5 * TAU; for (const [x, y] of [[a, -.3], [b, -.3], [a, top], [b, -.3], [b, top], [a, top]]) { p.push(Math.cos(x) * r, y, Math.sin(x) * r); t.push(-1); } } };
-  const fir = tiers => { const p = [], t = []; for (let i = 0; i < tiers; i++) {
-    const k = i / tiers, r = .52 * (1 - k) ** .85 + .05, y = .24 + k * 1.62, top = y + .50 - .12 * k, n = 8, o = rnd() * 6, ring = [];
+  const fir = (tiers, n) => { const p = [], t = []; for (let i = 0; i < tiers; i++) {
+    const k = i / tiers, r = .52 * (1 - k) ** .85 + .05, y = .24 + k * 1.62, top = y + (tiers > 4 ? .50 : .85) - .12 * k, o = rnd() * 6, ring = [];
     for (let j = 0; j < n * 2; j++) { const a = o + j / (n * 2) * TAU, q = (j % 2 ? .60 : 1) * (.86 + rnd() * .28); ring.push([Math.cos(a) * r * q, y - (j % 2 ? -.05 : .07) * (1 - k * .5), Math.sin(a) * r * q, j % 2 ? .25 : 1]); }
     for (let j = 0; j < n * 2; j++) { const A = ring[j], B = ring[(j + 1) % (n * 2)]; p.push(0, top, 0, B[0], B[1], B[2], A[0], A[1], A[2]); t.push(0, B[3], A[3]); }
   } trunk(p, t, .055, .34); return geom(p, t); };
-  const leaf = (blobs, wood) => { const p = [], t = []; for (const [x, y, z, r] of blobs) { const P = new T.IcosahedronGeometry(r, 1).attributes.position, hash = (a, b, c) => { const s = Math.sin(a * 41.3 + b * 17.7 + c * 29.1) * 4375.5; return s - Math.floor(s); };
+  const leaf = (blobs, wood, fine = 1) => { const p = [], t = []; for (const [x, y, z, r] of blobs) { const P = new T.IcosahedronGeometry(r, fine).attributes.position, hash = (a, b, c) => { const s = Math.sin(a * 41.3 + b * 17.7 + c * 29.1) * 4375.5; return s - Math.floor(s); };
     for (let i = 0; i < P.count; i++) { const X = P.getX(i), Y = P.getY(i), W = P.getZ(i), k = .84 + .30 * hash(Math.round(X / r * 40), Math.round(Y / r * 40), Math.round(W / r * 40)); p.push(x + X * k, y + Y * k * .9, z + W * k); t.push(k > 1 ? 1 : .3); } } if (wood) trunk(p, t, .06, .6); return geom(p, t); };
   const box = () => { const g = new T.BoxGeometry(1, 1, 1).toNonIndexed(); g.translate(0, .5, 0); return [...g.attributes.position.array]; };
   const house = () => { const b = box(), g = new T.CylinderGeometry(0, .80, .55, 4, 1).toNonIndexed(); g.rotateY(Math.PI / 4); g.translate(0, 1.27, 0); const r = [...g.attributes.position.array]; return geom([...b, ...r], [...Array(b.length / 3).fill(0), ...Array(r.length / 3).fill(2)]); };
   const b = box();
-  return { fir: fir(7), oak: leaf([[0, 1.02, 0, .44], [.30, .80, .10, .32], [-.28, .78, .14, .33], [.02, .76, -.30, .32], [-.05, 1.34, .02, .27]], true), bush: leaf([[0, .12, 0, .30], [.24, .08, .10, .2]]), tower: geom(b, Array(b.length / 3).fill(0)), house: house() };
+  const crown = [[0, 1.02, 0, .44], [.30, .80, .10, .32], [-.28, .78, .14, .33], [.02, .76, -.30, .32], [-.05, 1.34, .02, .27]];
+  return { fir: fir(7, 8), firFar: fir(3, 4), oak: leaf(crown, true), oakFar: leaf([[0, 1.0, 0, .56], [-.02, 1.28, .05, .34]], false, 0), bush: leaf([[0, .12, 0, .30], [.24, .08, .10, .2]], false, 0), tower: geom(b, Array(b.length / 3).fill(0)), house: house() };
 }
-const KINDS = { fir: [5000, .62], oak: [3000, .62], bush: [3000, .34], tower: [3000, .60], house: [5000, .60] }; // most at once, farthest distance drawn
+const KINDS = ['fir', 'oak', 'bush', 'tower', 'house'];
+// model: what it shows, most at once, nearest and farthest distance as an angle
+const CROWD = { fir: ['fir', 900, 0, .20], firFar: ['fir', 3500, .20, .62], oak: ['oak', 350, 0, .17], oakFar: ['oak', 3000, .17, .62], bush: ['bush', 1500, 0, .30], tower: ['tower', 1500, 0, .60], house: ['house', 2500, 0, .60] };
 /** What stands on a tile. Seeded by the tile, so that a wood looks the same on every visit. */
 function plant(x, y, d) {
   let seed = (y * Z + x + 1) * 7919 % 2147483646 + 1; for (let i = 0; i < 3; i++) seed = seed * 16807 % 2147483647;
-  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, out = Object.fromEntries(Object.keys(KINDS).map(k => [k, []])), H = PX / 2;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, out = Object.fromEntries(KINDS.map(k => [k, []])), H = PX / 2;
   const mer = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / Z))), cos = Math.cos(mer(y + .5)), cell = TAU / Z * cos; // width of the tile as an angle
   const put = (k, P, s, sy = s, turn = rnd() * TAU) => out[k].push(P[0], P[1], P[2], s, sy, turn, rnd());
   const grid = (step, fn) => { const n = Math.min(128, Math.max(4, Math.round(cell / step))); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -158,9 +167,12 @@ function plant(x, y, d) {
   return Object.fromEntries(Object.entries(out).map(([k, l]) => [k, new Float32Array(l)]));
 }
 
-export function createScene(canvas, { onLight }) {
-  const R = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' }), gl = R.getContext();
+export function createScene(canvas, { onLight, onFail, level = 0 }) {
+  const Q = LEVELS[level], SHADOW = Q.shadow, R = new T.WebGLRenderer({ canvas, alpha: true, antialias: level < 2, powerPreference: 'low-power' }), gl = R.getContext();
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('GPU ohne Half-Float-Ziele');
+  // A lost graphics context or a shader the chip refuses: stop for good, app.js starts afresh.
+  let dead = false; const quit = new AbortController(), stop = () => { if (dead) return; dead = true; quit.abort(); R.dispose(); }, fail = why => { if (!dead) { stop(); onFail(why); } };
+  canvas.addEventListener('webglcontextlost', () => fail('Grafikspeicher entzogen')); R.debug.onShaderError = (g, program, vs, fs) => { const log = [g.getProgramInfoLog(program), g.getShaderInfoLog(vs), g.getShaderInfoLog(fs)].filter(Boolean).join(' ').slice(0, 200); console.error(log); setTimeout(() => fail('Shader: ' + log)); };
   R.autoClear = false; R.shadowMap.enabled = true; R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true;
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), NX = innerWidth >= 900 ? 16 : 8, NY = 8; // the tile window: 2 MB of texture per row of 8
 
@@ -172,7 +184,7 @@ export function createScene(canvas, { onLight }) {
   let base = false, dirty = true;
   const loadBase = () => fetch('lib/world/base.webp').then(r => { if (!r.ok) throw new Error('Weltkarte: ' + r.status); return r.blob(); }).then(b => planes(b, 2048)).then(d => {
     u.near0.value = tex(d.near, 2048, 2048, T.RGFormat, 'base'); u.cover0.value = tex(d.cover, 1024, 1024, T.RGBAFormat, 'base'); u.use0.value = tex(d.use, 1024, 1024, T.RGFormat, 'base'); base = dirty = true;
-  }).catch(e => { console.error(e); setTimeout(loadBase, 15e3); });
+  }).catch(e => { console.error(e); if (!dead) setTimeout(loadBase, 15e3); });
   loadBase();
 
   const slots = new Map(), busy = new Set(), failed = new Map(), SEA = { near: new Uint8Array(PX * PX * 2), cover: new Uint8Array(PX * PX), use: new Uint8Array(PX * PX / 2) }; // slots: place in the window -> tile standing there
@@ -194,17 +206,15 @@ export function createScene(canvas, { onLight }) {
     if (n) { for (const t of [near, cover, use]) { R.state.bindTexture(gl.TEXTURE_2D, R.properties.get(t).__webglTexture); gl.generateMipmap(gl.TEXTURE_2D); } valid.needsUpdate = true; dirty = true; }
   }
   for (const t of [near, cover, use]) R.initTexture(t);
-  canvas.addEventListener('webglcontextrestored', () => { slots.clear(); valid.image.data.fill(0); valid.needsUpdate = dirty = true; for (const t of [near, cover, use]) R.initTexture(t); });
 
   // ---- scenes
   const land = new T.Scene(), fx = new T.Scene(), air = new T.Scene(), flat = new T.Camera(), cam = new T.PerspectiveCamera(FOV, 1, .01, 2), airCam = new T.PerspectiveCamera(FOV, 1, .1, 100), sunCam = new T.OrthographicCamera(-.36, .36, .36, -.36, .05, 1.2);
   const still = (o, scene) => { o.frustumCulled = false; o.matrixAutoUpdate = false; scene.add(o); return o; };
-  const small = Math.min(innerWidth, innerHeight) < 600;
-  still(new T.Mesh(new T.PlaneGeometry(1, 1, small ? 420 : 640, small ? 640 : 760), new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: GROUND_VS, fragmentShader: GROUND_FS })), land);
-  const crowd = Object.entries(models()).map(([k, g]) => { const [max, reach] = KINDS[k], a = new T.InstancedBufferAttribute(new Float32Array(max * 3), 3), b = new T.InstancedBufferAttribute(new Float32Array(max * 4), 4); for (const x of [a, b]) x.setUsage(T.DynamicDrawUsage); g.setAttribute('iP', a); g.setAttribute('iS', b); g.instanceCount = 0;
-    still(new T.Mesh(g, new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: MODEL_VS, fragmentShader: modelFs(k) })), land); return { k, g, a, b, max, reach: Math.cos(reach) }; });
+  still(new T.Mesh(new T.PlaneGeometry(1, 1, ...(innerWidth < 900 || level ? Q.grid : [520, 620])), new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: GROUND_VS, fragmentShader: GROUND_FS })), land);
+  const crowd = Object.entries(models()).map(([k, g]) => { const [kind, most, from, reach] = CROWD[k], max = Math.ceil(most * Q.crowd), a = new T.InstancedBufferAttribute(new Float32Array(max * 3), 3), b = new T.InstancedBufferAttribute(new Float32Array(max * 4), 4); for (const x of [a, b]) x.setUsage(T.DynamicDrawUsage); g.setAttribute('iP', a); g.setAttribute('iS', b); g.instanceCount = 0;
+    still(new T.Mesh(g, new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: MODEL_VS, fragmentShader: modelFs(k) })), land); return { kind, g, a, b, max, near: Math.cos(from) + (from ? 0 : 1), far: Math.cos(reach) }; });
   const full = (fs, uniforms, o) => { const s = new T.Scene(), m = new T.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v=position.xy; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: fs, ...o }); still(new T.Mesh(new T.PlaneGeometry(2, 2), m), s); return s; };
-  const sky = full(SKY_FS, u), lu = { img: { value: null }, res: { value: new T.Vector2() }, dark: u.dark, dpr: { value: 1 } }, lens = full(lensFs(72), lu), lensQuick = full(lensFs(20), lu);
+  const sky = full(SKY_FS, u), lu = { img: { value: null }, res: { value: new T.Vector2() }, dark: u.dark, dpr: { value: 1 } }, lens = full(lensFs(Q.taps), lu), lensQuick = full(lensFs(12), lu);
   const mu = { a: { value: null }, b: { value: null }, k: { value: 1 } }, show = full('precision highp float; varying vec2 v; uniform sampler2D a,b; uniform float k; void main(){ vec2 q=v*.5+.5; gl_FragColor=mix(texture2D(a,q),texture2D(b,q),k); }', mu);
 
   const ab = [], ix = []; for (let i = 0; i <= 600; i++) { ab.push(i / 600, -1, i / 600, 1); if (i < 600) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
@@ -219,14 +229,14 @@ export function createScene(canvas, { onLight }) {
 
   // ---- render targets: shadow, landscape sharp and quick, two finished pictures to fade between
   const shadow = new T.WebGLRenderTarget(SHADOW, SHADOW, { depthTexture: new T.DepthTexture(SHADOW, SHADOW, T.UnsignedIntType), minFilter: T.NearestFilter, magFilter: T.NearestFilter }); u.sh.value = shadow.depthTexture;
-  const rt = (o = {}) => new T.WebGLRenderTarget(4, 4, { generateMipmaps: false, ...o }), sharp = rt({ type: T.HalfFloatType, samples: 4 }), quick = rt({ type: T.HalfFloatType }), pics = [rt({ depthBuffer: false }), rt({ depthBuffer: false })];
-  let w = 1, h = 1, ratio = Math.min(devicePixelRatio || 1, 2), pace = .6, slow = 0, pic = 0, fade = 1;
+  const rt = (o = {}) => new T.WebGLRenderTarget(4, 4, { generateMipmaps: false, ...o }), sharp = rt({ type: T.HalfFloatType, samples: Q.samples }), quick = rt({ type: T.HalfFloatType }), pics = [rt({ depthBuffer: false }), rt({ depthBuffer: false })];
+  let w = 1, h = 1, ratio = Math.min(devicePixelRatio || 1, Q.ratio), pace = .6, slow = 0, pic = 0, fade = 1;
   function resize() {
     w = canvas.clientWidth || innerWidth; h = canvas.clientHeight || innerHeight; R.setPixelRatio(ratio); R.setSize(w, h, false);
     const W = Math.round(w * ratio), H = Math.round(h * ratio); sharp.setSize(W, H); for (const p of pics) p.setSize(W, H); quick.setSize(Math.round(W * pace), Math.round(H * pace));
     for (const c of [cam, airCam]) c.aspect = w / h; u.span.value.x = Math.min(3, Math.max(1.9, 2.5 * Math.atan(TAN * w / h) + 1)); u.tv.value.set(TAN * w / h, TAN); tu.dpr.value = ratio; dirty = true;
   }
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', resize, { signal: quit.signal }); resize();
 
   // want = where the camera should go, cur = where it is; while travelling, every frame closes part of the gap.
   const YAW = -10 * Math.PI / 180, want = { p: vec(48, 9), f: toward(vec(48, 9), vec(60, 20)), h: .17, yh: .34, back: .25, show: 0, side: 0, yaw: 0, sun: sunVec(Date.now()) };
@@ -253,12 +263,13 @@ export function createScene(canvas, { onLight }) {
 
   function populate() {
     const M = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements, c1 = u.C1.value.toArray();
-    for (const c of crowd) { const A = c.a.array, B = c.b.array; let n = 0;
-      for (const t of slots.values()) { const d = t.plants?.[c.k]; if (!d) continue;
-        for (let i = 0; i < d.length && n < c.max; i += 7) { const x = d[i], y = d[i + 1], z = d[i + 2]; if (x * c1[0] + y * c1[1] + z * c1[2] < c.reach) continue;
+    for (const c of crowd) { const A = c.a.array, B = c.b.array, keep = c.keep ?? 1; let n = 0, all = 0;
+      for (const t of slots.values()) { const d = t.plants?.[c.kind]; if (!d) continue;
+        for (let i = 0; i < d.length; i += 7) { const x = d[i], y = d[i + 1], z = d[i + 2]; const d1 = x * c1[0] + y * c1[1] + z * c1[2]; if (d1 < c.far || d1 >= c.near) continue;
           const W = M[3] * x + M[7] * y + M[11] * z + M[15], X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13]; if (W <= 0 || Math.abs(X) > W * 1.15 || Y < -W * 1.2 || Y > W * 1.1) continue;
+          all++; if (n >= c.max || d[i + 6] * 7.31 % 1 > keep) continue;
           A[n * 3] = x; A[n * 3 + 1] = y; A[n * 3 + 2] = z; B.set(d.subarray(i + 3, i + 7), n * 4); n++; } }
-      c.g.instanceCount = n; for (const a of [c.a, c.b]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
+      c.keep = Math.min(1, c.max / (all || 1)) * .97 + .03; c.g.instanceCount = n; for (const a of [c.a, c.b]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
   }
   function drawLand(target, withShadow) {
     populate(); R.setClearColor(0, 1);
@@ -268,8 +279,10 @@ export function createScene(canvas, { onLight }) {
   function develop(source, target, scene) { lu.img.value = source.texture; lu.res.value.set(source.width, source.height); lu.dpr.value = source.width / w; R.setRenderTarget(target); R.render(scene, flat); }
 
   function frame(ms) {
-    requestAnimationFrame(frame);
+    if (dead) return; requestAnimationFrame(frame);
     if (document.hidden || ms - last < (calm.matches ? 900 : moving ? 14 : 30)) return;
+    // Never queue a picture before the last one is finished: a backlog freezes the page until the system kills the graphics process.
+    if (fence) { const s = gl.clientWaitSync(fence, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return; gl.deleteSync(fence); fence = null; }
     const gap = ms - last, dt = Math.min(.1, gap / 1000), k = calm.matches ? 1 : 1 - Math.exp(-dt * 3.2), time = calm.matches ? 0 : ms / 1000 % 600; last = ms;
     if (!dragging && pull) { pull *= Math.exp(-dt * 4); if (Math.abs(pull) < .001) pull = 0; }
     const off = Math.max(angle(cur.p, want.p), angle(cur.f, want.f) * .2, angle(cur.sun, want.sun) * .1, ...['h', 'yh', 'back', 'show', 'side', 'yaw'].map(n => Math.abs(want[n] - cur[n]) * .2));
@@ -303,9 +316,10 @@ export function createScene(canvas, { onLight }) {
       key.position.set(-7, 6, -D + 1); pink.position.set(8, 1, -D - 3); warm.position.set(0, -6, -D + 6); plane.light(n, time);
       if (planeDrawn++ < 2 || pull) R.shadowMap.needsUpdate = true; R.clearDepth(); R.render(air, airCam);
     }
+    fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
     onRoute(mark && { to: mark });
   }
-  let quickShown = false, planeDrawn = 0;
+  let quickShown = false, planeDrawn = 0, fence = null;
   requestAnimationFrame(frame);
 
   return {
@@ -316,6 +330,6 @@ export function createScene(canvas, { onLight }) {
       dest = (a && to) || null; from = a || null;
     },
     drag(dx) { dragging = dx !== null; if (dragging) pull = Math.max(-.6, Math.min(.6, pull + dx * .004)); },
-    bare(on) { if (bare !== on) dirty = true; bare = on; }, onRoute(fn) { onRoute = fn; },
+    stop, bare(on) { if (bare !== on) dirty = true; bare = on; }, onRoute(fn) { onRoute = fn; },
   };
 }

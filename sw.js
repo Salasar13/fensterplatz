@@ -1,5 +1,5 @@
 // Offline: files are stored on install; code comes from the network first, everything else from the cache first.
-const C = 'fensterplatz-2';
+const C = 'fensterplatz-3';
 const F = ['./', 'app.js', 'logic.js', 'scene.js', 'map.js', 'plane.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-180.png',
   'lib/three-2.min.js', 'lib/world/index.js', 'lib/world/base.webp', 'lib/host-grotesk-latin-wght-normal.woff2', 'lib/host-grotesk-latin-ext-wght-normal.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
