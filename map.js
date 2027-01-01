@@ -25,6 +25,17 @@ export function tileBlob(id) {
   return flying.get(id);
 }
 
+/** The window of tiles around a place, for a view in direction f. Tiles shrink towards the poles: there it moves back, so that the foreground keeps its detail. */
+export function windowAt(p, f, nx, ny) {
+  const ahead = Math.max(0, Math.min(.13, ny / 2 * 2 * Math.PI / Z * Math.hypot(p[0], p[1]) - .15)), { lat, lon } = latLon(norm(add(mul(p, Math.cos(ahead)), f, Math.sin(ahead)))), cx = tileX(lon), cy = tileY(lat);
+  return { cx, cy, x0: Math.round(cx - nx / 2), y0: Math.max(0, Math.min(Z - ny, Math.round(cy - ny / 2))) };
+}
+/** Tiles of the first view of a route, nearest first. */
+export function firstView(a, b) {
+  const { cx, cy, x0, y0 } = windowAt(a, toward(a, b), 8, 8), out = [];
+  for (let y = y0; y < y0 + 8; y++) for (let x = x0; x < x0 + 8; x++) { const wx = (x + Z) % Z; if (has(wx, y)) out.push([Math.hypot(x + .5 - cx, y + .5 - cy), `${wx}_${y}`]); }
+  return out.sort((s, t) => s[0] - t[0]).map(t => t[1]);
+}
 /** Tiles seen from the aircraft between two places, in flying order. */
 export function corridor(a, b) {
   const out = new Set(), total = angle(a, b), side = cross(a, toward(a, b));
@@ -37,7 +48,7 @@ export function corridor(a, b) {
 }
 /** Loads a route. Resolves to the number of tiles that could not be loaded. */
 export async function loadRoute(dep, arr) {
-  const todo = corridor(vec(dep.lat, dep.lon), vec(arr.lat, arr.lon)); let miss = 0;
+  const a = vec(dep.lat, dep.lon), b = vec(arr.lat, arr.lon), todo = [...new Set([...firstView(a, b), ...corridor(a, b)])]; let miss = 0;
   await Promise.all(Array.from({ length: 6 }, async () => { for (let id; (id = todo.shift());) await tileBlob(id).catch(() => miss++); }));
   return miss;
 }
@@ -55,4 +66,18 @@ export async function planes(blob, n = PX) {
       for (let y = 0; y < strip; y++) for (let x = 0; x < h; x++) { const o = ((y0 + y) * h + x) * step + ch, i = (y * n + x) * 4; out[o] = d[i]; out[o + 1] = d[i + h * 4]; } }
   }
   im.close(); return { near, cover, use };
+}
+
+// Finished first pictures of flights: on screen at once, while the scene is still being built behind them.
+const VIEWS = 'fensterplatz-karte-blick-1', viewUrl = name => `view/${encodeURIComponent(name)}`;
+export const loadView = async name => (await (await caches.open(VIEWS)).match(viewUrl(name)))?.blob();
+/** Keeps one picture per flight and light. flights: those that still exist. */
+export async function saveView(name, data, w, h, flights) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d'), im = cx.createImageData(w, h);
+  for (let y = 0; y < h; y++) im.data.set(data.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+  for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255;
+  cx.putImageData(im, 0, 0); const blob = await new Promise(r => c.toBlob(r, 'image/webp', .85)), box = await caches.open(VIEWS); if (!blob) return;
+  const split = n => [n.split('/')[0], n.slice(-1)], [id, light] = split(name);
+  for (const k of await box.keys()) { const n = decodeURIComponent(k.url.split('/view/')[1]), [i, l] = split(n); if (!flights.includes(i) || (i === id && l === light)) await box.delete(k); }
+  await box.put(viewUrl(name), new Response(blob));
 }

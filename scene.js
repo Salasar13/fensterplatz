@@ -2,7 +2,7 @@
 // The landscape is costly to draw, so it is drawn only when the view changes and then kept as a picture. Each frame adds just the route and the aircraft.
 import * as T from './lib/three-2.min.js';
 import { vec, latLon, dot, cross, add, mul, norm, angle, along, toward, sunVec } from './logic.js';
-import { Z, PX, tileX, tileY, has, tileBlob, planes } from './map.js';
+import { Z, PX, windowAt, has, tileBlob, planes } from './map.js';
 import { buildPlane } from './plane.js';
 
 const FOV = 55, TAN = Math.tan(FOV * Math.PI / 360), TAU = Math.PI * 2;
@@ -167,7 +167,7 @@ function plant(x, y, d) {
   return Object.fromEntries(Object.entries(out).map(([k, l]) => [k, new Float32Array(l)]));
 }
 
-export function createScene(canvas, { onLight, onFail, level = 0 }) {
+export function createScene(canvas, { onLight, onFail, onView, covered, level = 0 }) {
   const Q = LEVELS[level], SHADOW = Q.shadow, R = new T.WebGLRenderer({ canvas, alpha: true, antialias: level < 2, powerPreference: 'low-power' }), gl = R.getContext();
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('GPU ohne Half-Float-Ziele');
   // A lost graphics context or a shader the chip refuses: stop for good, app.js starts afresh.
@@ -192,8 +192,7 @@ export function createScene(canvas, { onLight, onFail, level = 0 }) {
   const mod = (a, n) => ((a % n) + n) % n;
   function upload(t, n, x, y, fmt, data) { R.state.bindTexture(gl.TEXTURE_2D, R.properties.get(t).__webglTexture); gl.texSubImage2D(gl.TEXTURE_2D, 0, x * n, y * n, n, n, fmt, gl.UNSIGNED_BYTE, data); }
   function tiles(p, f) {
-    // Tiles shrink towards the poles: there the window moves back, so that the foreground keeps its detail.
-    const ahead = Math.max(0, Math.min(.13, NY / 2 * TAU / Z * Math.hypot(p[0], p[1]) - .15)), { lat, lon } = latLon(norm(add(mul(p, Math.cos(ahead)), f, Math.sin(ahead)))), cx = tileX(lon), cy = tileY(lat), x0 = Math.round(cx - NX / 2), y0 = Math.max(0, Math.min(Z - NY, Math.round(cy - NY / 2))), want = [];
+    const { cx, cy, x0, y0 } = windowAt(p, f, NX, NY), want = [];
     u.win.value.set(x0, y0, NX, NY);
     for (let y = y0; y < y0 + NY; y++) for (let x = x0; x < x0 + NX; x++) { const wx = mod(x, Z), id = `${wx}_${y}`, s = mod(x, NX) + mod(y, NY) * NX; if (slots.get(s)?.id !== id) want.push([Math.hypot(x + .5 - cx, y + .5 - cy), id, wx, y, s]); }
     want.sort((a, b) => a[0] - b[0]); const now = new Map(want.map(w => [w[1], w])); let n = 0;
@@ -210,11 +209,13 @@ export function createScene(canvas, { onLight, onFail, level = 0 }) {
   // ---- scenes
   const land = new T.Scene(), fx = new T.Scene(), air = new T.Scene(), flat = new T.Camera(), cam = new T.PerspectiveCamera(FOV, 1, .01, 2), airCam = new T.PerspectiveCamera(FOV, 1, .1, 100), sunCam = new T.OrthographicCamera(-.36, .36, .36, -.36, .05, 1.2);
   const still = (o, scene) => { o.frustumCulled = false; o.matrixAutoUpdate = false; scene.add(o); return o; };
-  still(new T.Mesh(new T.PlaneGeometry(1, 1, ...(innerWidth < 900 || level ? Q.grid : [520, 620])), new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: GROUND_VS, fragmentShader: GROUND_FS })), land);
+  const grid = innerWidth < 900 || level ? Q.grid : [520, 620], ground = new T.PlaneGeometry(1, 1, ...grid);
+  still(new T.Mesh(ground, new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: GROUND_VS, fragmentShader: GROUND_FS })), land);
   const crowd = Object.entries(models()).map(([k, g]) => { const [kind, most, from, reach] = CROWD[k], max = Math.ceil(most * Q.crowd), a = new T.InstancedBufferAttribute(new Float32Array(max * 3), 3), b = new T.InstancedBufferAttribute(new Float32Array(max * 4), 4); for (const x of [a, b]) x.setUsage(T.DynamicDrawUsage); g.setAttribute('iP', a); g.setAttribute('iS', b); g.instanceCount = 0;
     still(new T.Mesh(g, new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: MODEL_VS, fragmentShader: modelFs(k) })), land); return { kind, g, a, b, max, near: Math.cos(from) + (from ? 0 : 1), far: Math.cos(reach) }; });
   const full = (fs, uniforms, o) => { const s = new T.Scene(), m = new T.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v=position.xy; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: fs, ...o }); still(new T.Mesh(new T.PlaneGeometry(2, 2), m), s); return s; };
   const sky = full(SKY_FS, u), lu = { img: { value: null }, res: { value: new T.Vector2() }, dark: u.dark, dpr: { value: 1 } }, lens = full(lensFs(Q.taps), lu), lensQuick = full(lensFs(12), lu);
+  const cu = { img: { value: null } }, copy = full('precision highp float; varying vec2 v; uniform sampler2D img; void main(){ gl_FragColor=texture2D(img,v*.5+.5); }', cu);
   const mu = { a: { value: null }, b: { value: null }, k: { value: 1 } }, show = full('precision highp float; varying vec2 v; uniform sampler2D a,b; uniform float k; void main(){ vec2 q=v*.5+.5; gl_FragColor=mix(texture2D(a,q),texture2D(b,q),k); }', mu);
 
   const ab = [], ix = []; for (let i = 0; i <= 600; i++) { ab.push(i / 600, -1, i / 600, 1); if (i < 600) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
@@ -227,14 +228,14 @@ export function createScene(canvas, { onLight, onFail, level = 0 }) {
   air.environment = pm.fromScene(new T.RoomEnvironment(), .04).texture; pm.dispose(); air.add(plane.g, key, pink, warm);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, far: 30 }); key.shadow.bias = -.0006; key.shadow.normalBias = .015; for (const l of [key, pink, warm]) l.target = plane.g;
 
-  // ---- render targets: shadow, landscape sharp and quick, two finished pictures to fade between
+  // ---- render targets: shadow, one band of the sharp landscape, the whole of it, a quick one for travelling, two finished pictures to fade between
   const shadow = new T.WebGLRenderTarget(SHADOW, SHADOW, { depthTexture: new T.DepthTexture(SHADOW, SHADOW, T.UnsignedIntType), minFilter: T.NearestFilter, magFilter: T.NearestFilter }); u.sh.value = shadow.depthTexture;
-  const rt = (o = {}) => new T.WebGLRenderTarget(4, 4, { generateMipmaps: false, ...o }), sharp = rt({ type: T.HalfFloatType, samples: Q.samples }), quick = rt({ type: T.HalfFloatType }), pics = [rt({ depthBuffer: false }), rt({ depthBuffer: false })];
-  let w = 1, h = 1, ratio = Math.min(devicePixelRatio || 1, Q.ratio), pace = .6, slow = 0, pic = 0, fade = 1;
+  const rt = (o = {}) => new T.WebGLRenderTarget(4, 4, { generateMipmaps: false, ...o }), BANDS = 6, band = rt({ type: T.HalfFloatType, samples: Q.samples }), sharp = rt({ type: T.HalfFloatType, depthBuffer: false }), quick = rt({ type: T.HalfFloatType }), pics = [rt({ depthBuffer: false }), rt({ depthBuffer: false })];
+  let w = 1, h = 1, ratio = Math.min(devicePixelRatio || 1, Q.ratio), pace = .6, slow = 0, pic = 0, fade = 1, job = null, rush = false; // job = the sharp picture in the making; rush = finish it within one frame
   function resize() {
     w = canvas.clientWidth || innerWidth; h = canvas.clientHeight || innerHeight; R.setPixelRatio(ratio); R.setSize(w, h, false);
-    const W = Math.round(w * ratio), H = Math.round(h * ratio); sharp.setSize(W, H); for (const p of pics) p.setSize(W, H); quick.setSize(Math.round(W * pace), Math.round(H * pace));
-    for (const c of [cam, airCam]) c.aspect = w / h; u.span.value.x = Math.min(3, Math.max(1.9, 2.5 * Math.atan(TAN * w / h) + 1)); u.tv.value.set(TAN * w / h, TAN); tu.dpr.value = ratio; dirty = true;
+    const W = Math.round(w * ratio), H = Math.round(h * ratio); sharp.setSize(W, H); band.setSize(W, Math.ceil(H / BANDS)); for (const p of pics) p.setSize(W, H); quick.setSize(Math.round(W * pace), Math.round(H * pace));
+    for (const c of [cam, airCam]) c.aspect = w / h; u.span.value.x = Math.min(3, Math.max(1.9, 2.5 * Math.atan(TAN * w / h) + 1)); u.tv.value.set(TAN * w / h, TAN); tu.dpr.value = ratio; dirty = rush = true; job = null;
   }
   addEventListener('resize', resize, { signal: quit.signal }); resize();
 
@@ -261,55 +262,85 @@ export function createScene(canvas, { onLight, onFail, level = 0 }) {
       const a = new T.Vector3(...mul(cur.p, 1 + altAt(here, here, true))).project(cam); if (cruise && Math.abs(v.x - a.x) * w < .36 * h && Math.abs(v.y - a.y) < .12) mark = null; } // never on top of the aircraft
   }
 
-  function populate() {
+  // lo, hi: height range of the picture that is needed. Without it: everything, and the share to keep is settled for the bands that follow.
+  function populate(lo, hi) {
     const M = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements, c1 = u.C1.value.toArray();
     for (const c of crowd) { const A = c.a.array, B = c.b.array, keep = c.keep ?? 1; let n = 0, all = 0;
       for (const t of slots.values()) { const d = t.plants?.[c.kind]; if (!d) continue;
         for (let i = 0; i < d.length; i += 7) { const x = d[i], y = d[i + 1], z = d[i + 2]; const d1 = x * c1[0] + y * c1[1] + z * c1[2]; if (d1 < c.far || d1 >= c.near) continue;
           const W = M[3] * x + M[7] * y + M[11] * z + M[15], X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13]; if (W <= 0 || Math.abs(X) > W * 1.15 || Y < -W * 1.2 || Y > W * 1.1) continue;
+          if (lo !== undefined && (Y < (lo - .25) * W || Y > (hi + .05) * W)) continue; // a tree reaches up from its foot
           all++; if (n >= c.max || d[i + 6] * 7.31 % 1 > keep) continue;
           A[n * 3] = x; A[n * 3 + 1] = y; A[n * 3 + 2] = z; B.set(d.subarray(i + 3, i + 7), n * 4); n++; } }
-      c.keep = Math.min(1, c.max / (all || 1)) * .97 + .03; c.g.instanceCount = n; for (const a of [c.a, c.b]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
+      if (lo === undefined) c.keep = Math.min(1, c.max / (all || 1)) * .97 + .03;
+      c.g.instanceCount = n; for (const a of [c.a, c.b]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
   }
-  function drawLand(target, withShadow) {
-    populate(); R.setClearColor(0, 1);
-    if (withShadow) { R.setRenderTarget(shadow); R.clear(); u.depthPass.value = 1; u.sh.value = null; R.render(land, sunCam); u.depthPass.value = 0; u.sh.value = shadow.depthTexture; }
-    R.setRenderTarget(target); R.clear(); R.render(sky, flat); R.clearDepth(); R.render(land, cam);
+  function drawShadow() { R.setRenderTarget(shadow); R.setClearColor(0, 1); R.clear(); u.depthPass.value = 1; u.sh.value = null; R.render(land, sunCam); u.depthPass.value = 0; u.sh.value = shadow.depthTexture; }
+  function drawLand(target) { R.setRenderTarget(target); R.setClearColor(0, 1); R.clear(); R.render(sky, flat); R.clearDepth(); R.render(land, cam); }
+  /** Lowest and highest point in the picture for strips of eight rows of the ground. */
+  function groundRows() {
+    const M = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements, [C1, ff, Rt] = ['C1', 'ff', 'Rt'].map(n => u[n].value.toArray()), rows = [];
+    for (let r = 0; r <= grid[1]; r += 8) { const d = Math.exp(Math.log(.95) + Math.log(.03 / .95) * r / grid[1]); let lo = 9, hi = -9;
+      for (let i = 0; i <= 16; i++) { const an = (i / 16 - .5) * u.span.value.x, P = add(mul(C1, Math.cos(d)), add(mul(ff, Math.cos(an)), Rt, Math.sin(an)), Math.sin(d));
+        for (const k of [1, 1.013]) { const W = k * (M[3] * P[0] + M[7] * P[1] + M[11] * P[2]) + M[15], y = (k * (M[1] * P[0] + M[5] * P[1] + M[9] * P[2]) + M[13]) / W; if (W <= 0) { lo = -9; hi = 9; } else { lo = Math.min(lo, y); hi = Math.max(hi, y); } } }
+      rows.push([lo, hi]); }
+    return rows;
+  }
+  /** The sharp picture in full quality, a piece per frame: shadows, six bands of landscape, three of the lens. */
+  function* drawing(target) {
+    populate(); populate(); drawShadow(); yield;
+    const W = sharp.width, H = sharp.height, bh = band.height, rows = groundRows(), per = grid[0] * 6;
+    for (let y = 0; y < H; y += bh) {
+      const lo = y / H * 2 - 1, hi = (y + bh) / H * 2 - 1; populate(lo, hi);
+      let a = rows.length, b = 0; for (let r = 0; r + 1 < rows.length; r++) if (Math.min(rows[r][0], rows[r + 1][0]) < hi + .02 && Math.max(rows[r][1], rows[r + 1][1]) > lo - .02) { a = Math.min(a, r); b = r + 1; }
+      ground.setDrawRange(a * 8 * per, Math.max(0, b - a) * 8 * per); band.viewport.set(0, -y, W, H); drawLand(band); ground.setDrawRange(0, Infinity);
+      cu.img.value = band.texture; sharp.viewport.set(0, y, W, bh); R.setRenderTarget(sharp); R.render(copy, flat); yield;
+    }
+    target.scissorTest = true;
+    for (let i = 0; i < 3; i++) { const y = Math.floor(H * i / 3); target.scissor.set(0, y, W, Math.floor(H * (i + 1) / 3) - y); develop(sharp, target, lens); if (i < 2) yield; }
+    target.scissorTest = false;
   }
   function develop(source, target, scene) { lu.img.value = source.texture; lu.res.value.set(source.width, source.height); lu.dpr.value = source.width / w; R.setRenderTarget(target); R.render(scene, flat); }
 
   function frame(ms) {
     if (dead) return; requestAnimationFrame(frame);
-    if (document.hidden || ms - last < (calm.matches ? 900 : moving ? 14 : 30)) return;
+    if (document.hidden || ms - last < (job || moving ? 14 : calm.matches ? 900 : 30)) return;
     // Never queue a picture before the last one is finished: a backlog freezes the page until the system kills the graphics process.
     if (fence) { const s = gl.clientWaitSync(fence, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return; gl.deleteSync(fence); fence = null; }
     const gap = ms - last, dt = Math.min(.1, gap / 1000), k = calm.matches ? 1 : 1 - Math.exp(-dt * 3.2), time = calm.matches ? 0 : ms / 1000 % 600; last = ms;
     if (!dragging && pull) { pull *= Math.exp(-dt * 4); if (Math.abs(pull) < .001) pull = 0; }
-    const off = Math.max(angle(cur.p, want.p), angle(cur.f, want.f) * .2, angle(cur.sun, want.sun) * .1, ...['h', 'yh', 'back', 'show', 'side', 'yaw'].map(n => Math.abs(want[n] - cur[n]) * .2));
-    if (first || calm.matches) { if (off > 0) { cur = structuredClone(want); dirty ||= off > .0008; } first = false; moving = !!pull && !calm.matches; }
+    const off = Math.max(angle(cur.p, want.p), angle(cur.f, want.f) * .2, angle(cur.sun, want.sun) * .1, ...['h', 'yh', 'back', 'side', 'yaw'].map(n => Math.abs(want[n] - cur[n]) * .2)), far = angle(cur.p, want.p) > (moving ? .4 : .06);
+    if (first || far) { // another place: keep the old picture until the new one is ready, instead of racing across the map
+      if (quickShown) { develop(quick, pics[pic], lensQuick); mu.a.value = mu.b.value = pics[pic].texture; }
+      cur = structuredClone(want); cur.show = 0; job = null; dirty = hold = true; drawnAt = ms; fade = 1; first = moving = false; }
+    else if (calm.matches) { if (off > 0 && !job) { cur = { ...structuredClone(want), show: cur.show }; dirty ||= off > .0008; } moving = false; }
     else if (moving || off > .004 || pull) {
-      const s = off < .0006; moving = !s || !!pull; for (const n of ['p', 'f', 'sun']) cur[n] = s ? want[n] : norm(add(mul(cur[n], 1 - k), want[n], k)); for (const n of ['h', 'yh', 'back', 'show', 'side', 'yaw']) cur[n] = s ? want[n] : cur[n] + (want[n] - cur[n]) * k;
+      job = null; const s = off < .0006; moving = !s || !!pull; for (const n of ['p', 'f', 'sun']) cur[n] = s ? want[n] : norm(add(mul(cur[n], 1 - k), want[n], k)); for (const n of ['h', 'yh', 'back', 'side', 'yaw']) cur[n] = s ? want[n] : cur[n] + (want[n] - cur[n]) * k;
       if (!moving) { dirty = true; drawnAt = 0; }
       // Slow GPU: fewer pixels while moving.
       if (gap < 1000) { slow = gap > 50 ? slow + 1 : Math.max(0, slow - 1); if (slow > 6 && pace > .25) { pace *= .75; slow = 0; quick.setSize(Math.round(w * ratio * pace), Math.round(h * ratio * pace)); } }
-    } else if (off > .0012) { cur = structuredClone(want); dirty = true; } // the live flight creeps: a fresh picture about every minute
-    setCamera(); tiles(cur.p, cur.f); tick++;
-    if (base && !bare) {
-      if (moving) { drawLand(quick, tick % 3 === 0 || dirty); dirty = false; develop(quick, null, lensQuick); fade = 1; if (!moving) dirty = true; }
+    } else if (off > .0012 && !job) { cur = { ...structuredClone(want), show: cur.show }; dirty = true; } // the live flight creeps: a fresh picture about every minute
+    if (!hold) cur.show = Math.abs(want.show - cur.show) < .002 ? want.show : cur.show + (want.show - cur.show) * k;
+    setCamera(); if (!job) tiles(cur.p, cur.f); tick++; // a picture in the making keeps its map
+    if (base && ready && !bare) {
+      if (moving) { hold = false; populate(); if (tick % 3 === 0 || dirty) drawShadow(); drawLand(quick); dirty = false; develop(quick, null, lensQuick); fade = 1; if (!moving) dirty = true; }
       else {
         // While tiles are still arriving, show them in batches instead of redrawing for each.
-        if (dirty && fade >= 1 && (!(busy.size + loaded.length) || ms - drawnAt > 700 || !canvas.classList.contains('on'))) {
-          const old = pics[pic], next = pics[pic ^= 1]; if (quickShown) develop(quick, old, lensQuick);
-          drawLand(sharp, true); develop(sharp, next, lens); dirty = false; drawnAt = ms; mu.a.value = old.texture; mu.b.value = next.texture; fade = canvas.classList.contains('on') && !calm.matches ? 0 : 1; canvas.classList.add('on');
+        const on = canvas.classList.contains('on'), pending = busy.size + loaded.length;
+        if (dirty && !job && fade >= 1 && (!pending || ms - drawnAt > 700 || rush || !(on || covered()))) {
+          if (quickShown) { develop(quick, pics[pic], lensQuick); mu.a.value = mu.b.value = pics[pic].texture; }
+          dirty = false; job = drawing(pics[pic ^ 1]);
         }
+        if (job) { let r; do r = job.next(); while (rush && !r.done);
+          if (r.done) { const old = pics[pic], next = pics[pic ^= 1]; job = null; drawnAt = ms; mu.a.value = old.texture; mu.b.value = next.texture; fade = on && !calm.matches && !rush ? 0 : 1; hold = rush = false; canvas.classList.add('on'); if (!pending && !dirty) keepView(next); } }
         fade = Math.min(1, fade + dt / .45); mu.k.value = fade * fade * (3 - 2 * fade);
         R.setRenderTarget(null); R.setClearColor(0, 0); R.clear(); if (mu.b.value) R.render(show, flat);
       }
       quickShown = moving;
     } else { R.setRenderTarget(null); R.setClearColor(0, 0); R.clear(); }
     tu.time.value = time; tu.show.value = cur.show; R.setRenderTarget(null);
-    if (dest && base && !bare) R.render(fx, cam);
-    if (cur.show > .02 && (base || bare)) {
+    if (dest && base && ready && !hold && !bare) R.render(fx, cam);
+    if (cur.show > .02 && ready && !hold) {
       const s = 1 - cur.show, D = 16, v = new T.Vector3(...mul(cur.p, 1 + altAt(here, here, true))).project(cam), n = u.dark.value, G = plane.g;
       G.position.set(-s * 3, v.y * TAN * D + Math.sin(time * .7) * .05 - s * 9, -D); G.scale.setScalar(.52); G.rotation.set(21 * Math.PI / 180, cur.yaw + pull, Math.sin(time * .43) * .03 + pull * .5, 'XYZ');
       R.toneMappingExposure = .80 + .12 * n; air.environmentIntensity = .30 + .10 * n; key.color.setHex(0xffe2bd).lerp(new T.Color(0xaebfff), n); key.intensity = 3.9 - 2.5 * n; pink.intensity = 1.5 * n; warm.intensity = .5 * n + .8 * u.low.value;
@@ -317,14 +348,23 @@ export function createScene(canvas, { onLight, onFail, level = 0 }) {
       if (planeDrawn++ < 2 || pull) R.shadowMap.needsUpdate = true; R.clearDepth(); R.render(air, airCam);
     }
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
-    onRoute(mark && { to: mark });
+    onRoute(hold ? null : mark && { to: mark });
   }
-  let quickShown = false, planeDrawn = 0, fence = null;
+  // The finished landscape of a flight goes to app.js, which shows it at once the next time.
+  function keepView(pic) {
+    const name = tag && `${tag}-${theme}`; if (!name || kept.has(name)) return; kept.add(name);
+    const W = pic.width, H = pic.height, data = new Uint8Array(W * H * 4); R.readRenderTargetPixelsAsync(pic, 0, 0, W, H, data).then(() => dead || onView(name, data, W, H)).catch(e => console.error(e));
+  }
+  let quickShown = false, planeDrawn = 0, fence = null, hold = false, ready = false, tag = ''; const kept = new Set();
+  // Shaders are translated in the background, one scene after the other, before anything is drawn.
+  (async () => { for (const [scene, camera, target] of [[land, cam, band], [sky, flat, band], [copy, flat, sharp], [lens, flat, pics[0]], [lensQuick, flat, pics[0]], [show, flat, null], [fx, cam, null], [air, airCam, null]]) { if (dead) return; R.setRenderTarget(target); const p = R.compileAsync(scene, camera); R.setRenderTarget(null); await p; } })()
+    .catch(e => console.error(e)).finally(() => { ready = true; });
   requestAnimationFrame(frame);
 
   return {
     /** p = place, from/to = ends of the route as unit vectors. ms sets the sun. mode 'cruise' = behind the aircraft, 'ground' = high above a place. */
-    look({ p, from: a, to, mode, wide, ms = Date.now() }) {
+    look({ p, from: a, to, mode, wide, ms = Date.now(), view = '' }) {
+      tag = view;
       const cruise = mode === 'cruise', f = to && angle(p, to) > .002 ? toward(p, to) : a && angle(a, p) > .002 ? mul(toward(p, a), -1) : toward(p, norm(add(p, [0, 0, .5])));
       Object.assign(want, { p, f, sun: sunVec(ms), show: cruise ? 1 : 0, h: cruise ? .125 : .17, back: cruise ? .20 : .25, yaw: cruise ? YAW : -.01, side: wide ? .3 : 0, yh: wide ? .36 : cruise ? .305 : .34 });
       dest = (a && to) || null; from = a || null;

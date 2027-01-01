@@ -70,7 +70,9 @@ test('flight numbers and countdown', () => {
 });
 
 test('Karte: Streifen entlang der Strecke, nur vorhandene Kacheln, auch über die Datumsgrenze', async () => {
-  const { corridor, has, tileX, tileY } = await import('./map.js'), { existsSync } = await import('node:fs');
+  const { corridor, firstView, has, tileX, tileY } = await import('./map.js'), { existsSync } = await import('node:fs');
+  const muc = L.vec(48.35, 11.79), first = firstView(muc, L.vec(59.65, 17.92)); // the first view includes the airport and looks ahead
+  assert.ok(first.includes(`${Math.floor(tileX(11.79))}_${Math.floor(tileY(48.35))}`)); assert.ok(first.length > 40 && first.length <= 64 && new Set(first).size === first.length);
   const ids = corridor(L.vec(35.55, 139.78), L.vec(37.62, -122.38)), xs = ids.map(i => +i.split('_')[0]);
   assert.ok(ids.every(i => existsSync(new URL(`./lib/world/${i}.webp`, import.meta.url))));
   assert.ok(Math.min(...xs) < 14 && Math.max(...xs) > 55 && !has(0, 64) && !has(0, -1));

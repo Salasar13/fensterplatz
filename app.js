@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { loadRoute, MAP } from './map.js';
+import { loadRoute, loadView, saveView, MAP } from './map.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -234,9 +234,18 @@ function aim() {
   const f = current(), g = f || nextFlight(), pos = g && L.position(g, Date.now()), air = f && pos && L.phase(f, Date.now()) === 'air';
   $('#google').classList.toggle('on', !!(google && air)); scene?.bare(!!(google && air));
   $('#pin').textContent = pos ? g.data.arr.iata : '';
-  scene?.look(pos ? { p: pos.p, from: L.vec(g.data.dep.lat, g.data.dep.lon), to: L.vec(g.data.arr.lat, g.data.arr.lon), mode: air ? 'cruise' : 'ground', wide: wide.matches } : { p: L.vec(47, 9), to: L.vec(58, 14), mode: 'ground', wide: wide.matches });
-  if (!scene) setTheme(L.dot(pos ? pos.p : L.vec(47, 9), L.sunVec(Date.now())) < -.015);
+  const view = pos ? `${g.id}/${innerWidth}/${air ? 'c' + Math.round(pos.frac * 60) : 'g'}` : '', dark = L.dot(pos ? pos.p : L.vec(47, 9), L.sunVec(Date.now())) < -.015;
+  if (!$('#scene').classList.contains('on')) showView(view && `${view}-${+dark}`);
+  scene?.look(pos ? { view, p: pos.p, from: L.vec(g.data.dep.lat, g.data.dep.lon), to: L.vec(g.data.arr.lat, g.data.arr.lon), mode: air ? 'cruise' : 'ground', wide: wide.matches } : { p: L.vec(47, 9), to: L.vec(58, 14), mode: 'ground', wide: wide.matches });
+  if (!scene) setTheme(dark);
   if (air && keys.google) startGoogle();
+}
+
+// The stored picture of this view stands in until the scene is ready, and whenever the scene fails.
+let viewName = null;
+async function showView(name) {
+  if (name === viewName) return; viewName = name; const img = $('#view'), blob = name && await loadView(name).catch(() => null);
+  if (viewName !== name) return; if (img.src) URL.revokeObjectURL(img.src); img.classList.toggle('on', !!blob); if (blob) img.src = URL.createObjectURL(blob); else img.removeAttribute('src');
 }
 
 // Time lapse along the real route: the ground, the aircraft and the sun all follow the same share of the flight.
@@ -271,7 +280,7 @@ async function startScene() {
   saveGpu({ open: !document.hidden }); clearTimeout(calmDown); calmDown = setTimeout(() => { saveGpu({ open: false }); tries = 0; }, 1e4);
   try {
     const m = await import('./scene.js');
-    scene = m.createScene(canvas, { onLight: setTheme, onFail: sceneFailed, level: GPU.level });
+    scene = m.createScene(canvas, { onLight: setTheme, onFail: sceneFailed, covered: () => $('#view').classList.contains('on'), onView: (name, data, w, h) => saveView(name, data, w, h, flights.map(f => f.id)).catch(e => console.error(e)), level: GPU.level });
     scene.onRoute(drawRoute); if (sceneErr) { sceneErr = ''; render(); } else aim();
   } catch (e) { console.error(e); sceneFailed(String(e?.message || e).slice(0, 200)); }
 }
